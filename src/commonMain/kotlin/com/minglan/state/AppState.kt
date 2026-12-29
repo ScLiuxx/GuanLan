@@ -221,6 +221,7 @@ class AppState private constructor(
     suspend fun runRealDataLoop() = coroutineScope {
         var cycle = 0
         var failStreak = 0
+        var lastWarmupCycle = -1000
         var warmUpJob: Job? = null
         var detailJob: Job? = null
 
@@ -305,8 +306,16 @@ class AppState private constructor(
                         }
                     }
                 }
-                if (!realWarmupDone && warmUpJob?.isActive != true) {
+                val hasMissingCharts = market.stocks.values.any { st ->
+                    !market.realIntradayLoaded.contains(st.code) ||
+                        !market.realKlineLoaded.contains(st.code) ||
+                        (st.market != com.minglan.model.Market.US && !market.realFiveDayLoaded.contains(st.code))
+                }
+                // 首次全量预热；若个别标的因网络抖动拉取失败，每 60 秒（120 个轮询周期）仅补拉缺失图表
+                val shouldWarmUp = !realWarmupDone || (hasMissingCharts && cycle - lastWarmupCycle >= 120)
+                if (shouldWarmUp && warmUpJob?.isActive != true) {
                     realWarmupDone = true
+                    lastWarmupCycle = cycle
                     warmUpJob = launch {
                         try {
                             TencentDataSource.warmUpUniverse(market, detailCode ?: market.watchlist.firstOrNull())
@@ -314,7 +323,7 @@ class AppState private constructor(
                             realWarmupDone = false
                             throw e
                         } catch (_: Throwable) {
-                            realWarmupDone = false
+                            // 异常后保持已完成标记，等待下一轮定时补拉，避免失败时高频重试
                         }
                     }
                 }

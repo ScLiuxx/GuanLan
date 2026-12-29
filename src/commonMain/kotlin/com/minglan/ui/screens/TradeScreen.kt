@@ -50,6 +50,7 @@ import com.minglan.ui.components.MetricCell
 import com.minglan.ui.components.OrderTicketPanel
 import com.minglan.ui.components.RealAwareOrderBook
 import com.minglan.ui.components.StockOrderRecordRowContent
+import com.minglan.ui.components.TabularNums
 import com.minglan.ui.components.TagPill
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.basic.Button
@@ -59,10 +60,12 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.BankCard
 import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.icon.symbol.Hide
+import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Show
 import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
 import top.yukonga.miuix.kmp.symbol.Symbol
@@ -121,13 +124,13 @@ fun TradeScreen(
             ) {
                 item(key = "trade_header") {
                     Row(
-                        modifier = Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+                        modifier = Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(top = 6.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("交易下单", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onBackground, maxLines = 1)
+                                Text("交易下单", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onBackground, maxLines = 1)
                                 Spacer(Modifier.width(8.dp))
                                 TagPill(text = if (appState.settings.tPlusOne) "A股 T+1" else "全市场 T+0", color = MiuixTheme.colorScheme.primary)
                             }
@@ -141,15 +144,27 @@ fun TradeScreen(
                                 color = MiuixTheme.colorScheme.onBackgroundVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 2.dp),
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
                         Button(
                             onClick = { appState.pickerMode = PickerMode.SELECT_DETAIL },
-                            colors = ButtonDefaults.buttonColors(),
+                            colors = ButtonDefaults.buttonColors(
+                                color = MiuixTheme.colorScheme.surfaceContainer,
+                                contentColor = MiuixTheme.colorScheme.primary,
+                            ),
                             minHeight = 36.dp,
                             insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Text("搜索标的", fontSize = 12.sp, maxLines = 1)
+                            Symbol(
+                                symbol = MiuixIcons.Symbol.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp),
+                                tint = MiuixTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("搜索标的", fontSize = 12.sp, maxLines = 1, color = MiuixTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -284,7 +299,13 @@ fun TradeScreen(
                         } else {
                             item(key = "trades_card") {
                                 AppCard(
-                                    modifier = Modifier.widthIn(max = 1280.dp).fillMaxWidth(),
+                                    modifier = Modifier
+                                        .widthIn(max = 1280.dp)
+                                        .fillMaxWidth()
+                                        .animateItem(
+                                            fadeInSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
+                                            fadeOutSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
+                                        ),
                                     insideMargin = PaddingValues(horizontal = 16.dp),
                                 ) {
                                     val shownTrades = tradesList.take(80)
@@ -308,29 +329,53 @@ fun TradeScreen(
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 TagPill(text = t.side.label, color = sideCol)
                                                 Spacer(Modifier.width(8.dp))
-                                                Text(s?.name ?: t.code, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface)
-                                                Spacer(Modifier.weight(1f))
+                                                Text(
+                                                    text = s?.name ?: t.code,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MiuixTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Spacer(Modifier.width(8.dp))
                                                 Text(
                                                     "${t.price.fixed(s?.decimals ?: 2)} × ${t.quantity}股",
                                                     fontSize = 13.sp,
                                                     fontWeight = FontWeight.Medium,
                                                     color = MiuixTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    style = TabularNums,
                                                 )
                                             }
                                             Spacer(Modifier.height(4.dp))
-                                            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                                 Text(
                                                     "第${t.dayIndex}日 ${t.timeLabel} · 手续费 ${formatCny(t.feeCny)}" +
                                                         (if (t.side == OrderSide.SELL) " · 平仓盈亏 ${formatCny(t.realizedPnlCny, plus = true)}" else ""),
                                                     fontSize = 11.sp,
                                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    style = TabularNums,
+                                                    modifier = Modifier.weight(1f),
                                                 )
-                                                Text("成交 ${formatCny(t.amountCny)}", fontSize = 11.sp, color = sideCol)
+                                                Spacer(Modifier.width(8.dp))
+                                                Text("成交 ${formatCny(t.amountCny)}", fontSize = 11.sp, color = sideCol, maxLines = 1, softWrap = false, style = TabularNums)
                                             }
                                         }
                                         if (idx != shownTrades.lastIndex) {
                                             HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
                                         }
+                                    }
+                                    if (tradesList.size > 80) {
+                                        Text(
+                                            "仅展示最近 80 笔成交，共 ${tradesList.size} 笔",
+                                            fontSize = 11.sp,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            modifier = Modifier.padding(vertical = 10.dp),
+                                        )
                                     }
                                 }
                             }
@@ -355,10 +400,17 @@ fun TradeScreen(
                         } else {
                             item(key = "orders_card_$recordTab") {
                                 AppCard(
-                                    modifier = Modifier.widthIn(max = 1280.dp).fillMaxWidth(),
+                                    modifier = Modifier
+                                        .widthIn(max = 1280.dp)
+                                        .fillMaxWidth()
+                                        .animateItem(
+                                            fadeInSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
+                                            fadeOutSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
+                                        ),
                                     insideMargin = PaddingValues(horizontal = 16.dp),
                                 ) {
-                                    list.forEachIndexed { idx, o ->
+                                    val shownOrders = if (list.size > 80) list.take(80) else list
+                                    shownOrders.forEachIndexed { idx, o ->
                                         val s = market.stocks[o.code]
                                         val statusColor = when (o.status) {
                                             OrderStatus.PENDING -> MiuixTheme.colorScheme.primary
@@ -400,9 +452,17 @@ fun TradeScreen(
                                                 }
                                             } else null,
                                         )
-                                        if (idx != list.lastIndex) {
+                                        if (idx != shownOrders.lastIndex) {
                                             HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine, modifier = Modifier.padding(vertical = 10.dp))
                                         }
+                                    }
+                                    if (list.size > 80) {
+                                        Text(
+                                            "仅展示最近 80 笔委托，共 ${list.size} 笔",
+                                            fontSize = 11.sp,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            modifier = Modifier.padding(vertical = 10.dp),
+                                        )
                                     }
                                 }
                             }
@@ -433,6 +493,7 @@ private fun AccountBriefCard(appState: AppState, modifier: Modifier = Modifier) 
                     "今日 ${maskMoney(trading.todayPnlCny(market), plus = true)} (${formatPct(trading.todayPnlPct(market))})",
                     fontSize = 11.sp,
                     color = changeColor(trading.todayPnlCny(market), finance),
+                    style = TabularNums,
                 )
             }
             Spacer(Modifier.weight(1f))
@@ -456,9 +517,14 @@ private fun AccountBriefCard(appState: AppState, modifier: Modifier = Modifier) 
             MetricCell("持仓市值", maskMoney(trading.marketValueCny(market)), modifier = Modifier.weight(1f), valueSize = 13)
         }
         Spacer(Modifier.height(10.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("总资产（含冻结） ${maskMoney(trading.totalEquityCny(market))}", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceSecondary)
-            Text("时段 ${tradingTimeLabel(market.simMinute)}", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "总资产（含冻结） ${maskMoney(trading.totalEquityCny(market))}",
+                fontSize = 12.sp,
+                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                style = TabularNums,
+            )
+            Text("时段 ${tradingTimeLabel(market.simMinute)}", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, style = TabularNums)
         }
     }
 }

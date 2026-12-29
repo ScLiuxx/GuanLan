@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.drawText
@@ -643,9 +644,20 @@ fun Sparkline(
     modifier: Modifier = Modifier,
 ) {
     Canvas(modifier = modifier) {
-        if (prices.size < 2) return@Canvas
         val w = size.width
         val h = size.height
+        if (prices.size < 2) {
+            // 数据尚未就绪时绘制一条淡色虚线骨架，保持行高稳定并提示正在同步
+            drawLine(
+                color = color.copy(alpha = 0.22f),
+                start = Offset(w * 0.08f, h * 0.55f),
+                end = Offset(w * 0.92f, h * 0.55f),
+                strokeWidth = 1.4.dp.toPx(),
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 5f)),
+            )
+            return@Canvas
+        }
         val minP = prices.minOrNull() ?: 0.0
         val maxP = prices.maxOrNull() ?: 1.0
         val span = (maxP - minP).coerceAtLeast(0.0001)
@@ -900,11 +912,13 @@ fun DepthOrderBook(
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
                 color = changeColor(stock.changePct, finance),
+                style = TabularNums,
             )
             Text(
                 text = "${if (stock.changePct >= 0) "↑" else "↓"} ${formatPct(stock.changePct)}",
                 fontSize = 12.sp,
                 color = changeColor(stock.changePct, finance),
+                style = TabularNums,
             )
         }
 
@@ -1031,6 +1045,7 @@ private fun OrderBookRow(
                 fontWeight = FontWeight.Medium,
                 color = priceColor,
                 modifier = Modifier.weight(1f),
+                style = TabularNums,
             )
             Text(
                 text = formatCompactCn(level.volume.toDouble(), 1),
@@ -1038,6 +1053,7 @@ private fun OrderBookRow(
                 color = MiuixTheme.colorScheme.onSurface,
                 modifier = Modifier.width(72.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                style = TabularNums,
             )
         }
     }

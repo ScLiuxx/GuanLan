@@ -1,6 +1,7 @@
 package com.minglan.ui.screens
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -88,11 +89,11 @@ fun InsightsScreen(
     }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(modifier = Modifier.widthIn(max = 1120.dp).fillMaxSize()) {
+        Column(modifier = Modifier.widthIn(max = 1240.dp).fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = contentPadding.calculateTopPadding(), start = 16.dp, end = 16.dp),
+                    .padding(top = contentPadding.calculateTopPadding(), start = 14.dp, end = 14.dp),
             ) {
                 Text("资讯 · 选股 · 复盘", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onBackground)
                 Text("消息驱动行情模拟引擎与交易者行为诊断", fontSize = 12.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
@@ -164,10 +165,14 @@ private fun NewsFeedContent(appState: AppState, contentPadding: PaddingValues) {
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val realMode = appState.settings.useRealData && market.realConnected
                     Button(
                         onClick = {
                             val n = market.triggerManualNews(true)
-                            appState.notify("利好快讯已推送：${n.sector ?: "全市场"}板块受催化走强")
+                            appState.notify(
+                                if (realMode) "利好快讯已加入资讯流：${n.sector ?: "全市场"}（真实行情模式不改变股价）"
+                                else "利好快讯已推送：${n.sector ?: "全市场"}板块受催化走强"
+                            )
                         },
                         modifier = Modifier.weight(1f),
                         minHeight = 40.dp,
@@ -178,7 +183,10 @@ private fun NewsFeedContent(appState: AppState, contentPadding: PaddingValues) {
                     Button(
                         onClick = {
                             val n = market.triggerManualNews(false)
-                            appState.notify("利空快讯已推送：${n.sector ?: "全市场"}板块短线承压")
+                            appState.notify(
+                                if (realMode) "利空快讯已加入资讯流：${n.sector ?: "全市场"}（真实行情模式不改变股价）"
+                                else "利空快讯已推送：${n.sector ?: "全市场"}板块短线承压"
+                            )
                         },
                         modifier = Modifier.weight(1f),
                         minHeight = 40.dp,
@@ -198,17 +206,33 @@ private fun NewsFeedContent(appState: AppState, contentPadding: PaddingValues) {
             }
         }
 
+        if (news.isEmpty()) {
+            item(key = "news_empty") {
+                AppCard {
+                    EmptyState(
+                        symbol = MiuixIcons.Symbol.Notifications,
+                        title = "暂无该类型快讯",
+                        description = "切换上方筛选查看其他快讯，或在事件驱动催化模拟器中推送一条新消息",
+                    )
+                }
+            }
+        }
+
         items(news, key = { it.id }) { item ->
             val dirColor = when {
                 item.direction > 0 -> finance.up
                 item.direction < 0 -> finance.down
                 else -> finance.flat
             }
-            AppCard(onClick = {
-                item.sector?.let {
-                    appState.screenerPrefillSector = it
-                }
-            }) {
+            AppCard(
+                modifier = Modifier.animateItem(
+                    fadeInSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
+                    placementSpec = GlassMotion.springOf(damping = 0.86f, response = 0.38f),
+                    fadeOutSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
+                ),
+                // 仅当快讯关联板块时可点击跳转筛选，避免无动作卡片出现按压反馈
+                onClick = item.sector?.let { sec -> { appState.screenerPrefillSector = sec } },
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TagPill(text = if (item.direction > 0) "利好" else if (item.direction < 0) "利空" else "中性", color = dirColor)
                     if (item.important) {
@@ -220,7 +244,7 @@ private fun NewsFeedContent(appState: AppState, contentPadding: PaddingValues) {
                         TagPill(text = item.sector, color = MiuixTheme.colorScheme.primary)
                     }
                     Spacer(Modifier.weight(1f))
-                    Text(item.timeLabel, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(item.timeLabel, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, style = com.minglan.ui.components.TabularNums)
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(item.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface, lineHeight = 21.sp)
@@ -323,7 +347,10 @@ private fun ScreenerContent(appState: AppState, contentPadding: PaddingValues) {
                             maxChange = 20f
                             minTurnover = 0f
                         },
-                        colors = ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.onSurfaceSecondary),
+                        colors = ButtonDefaults.textButtonColors(
+                            color = MiuixTheme.colorScheme.secondaryVariant,
+                            textColor = MiuixTheme.colorScheme.onSurface,
+                        ),
                     )
                     Button(
                         onClick = {
@@ -335,7 +362,13 @@ private fun ScreenerContent(appState: AppState, contentPadding: PaddingValues) {
                                 }
                             }
                             appState.save()
-                            appState.notify(if (added > 0) "已将 $added 只新标的加入自选（共 ${results.size} 只符合）" else "符合条件标的已全部在自选中")
+                            appState.notify(
+                                when {
+                                    results.isEmpty() -> "当前筛选条件没有可加入自选的标的"
+                                    added > 0 -> "已将 $added 只新标的加入自选（共 ${results.size} 只符合）"
+                                    else -> "符合条件标的已全部在自选中"
+                                }
+                            )
                         },
                         colors = ButtonDefaults.buttonColorsPrimary(),
                         minHeight = 36.dp,
@@ -373,7 +406,16 @@ private fun ScreenerContent(appState: AppState, contentPadding: PaddingValues) {
             }
         } else {
             items(results, key = { it.code }) { s ->
-                StockRow(stock = s, appState = appState, extraInfo = "${s.code} · PE ${if (s.pe == 0.0) "亏损" else s.pe.fixed(1)} · 换手 ${s.turnoverRate.fixed(2)}%")
+                StockRow(
+                    stock = s,
+                    appState = appState,
+                    extraInfo = "PE ${if (s.pe == 0.0) "亏损" else s.pe.fixed(1)} · 换手 ${s.turnoverRate.fixed(1)}%",
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
+                        placementSpec = GlassMotion.springOf(damping = 0.86f, response = 0.38f),
+                        fadeOutSpec = GlassMotion.springOf(damping = 1f, response = 0.22f),
+                    ),
+                )
             }
         }
     }
@@ -386,9 +428,12 @@ private fun ReviewContent(appState: AppState, contentPadding: PaddingValues) {
     val finance = LocalFinanceColors.current
 
     val equity = trading.totalEquityCny(market)
-    val mktVal = trading.marketValueCny(market)
-    val winRate = trading.winRatePct() ?: 52.0
-    val plRatio = trading.profitLossRatio() ?: 1.35
+    val hasSamples = trading.trades.isNotEmpty() || trading.positions.isNotEmpty()
+    val winRateRaw = trading.winRatePct()
+    val plRatioRaw = trading.profitLossRatio()
+    // 尚无平仓样本时按中性分计入，避免用虚构的胜率 / 盈亏比误导用户
+    val winRate = winRateRaw ?: 50.0
+    val plRatio = plRatioRaw ?: 1.0
     val mdd = trading.maxDrawdownPct(equity)
 
     val maxPosRatio = trading.positions.values.maxOfOrNull { pos ->
@@ -396,8 +441,8 @@ private fun ReviewContent(appState: AppState, contentPadding: PaddingValues) {
         if (s != null && equity > 0) (s.price * pos.shares * s.fxToCny) / equity else 0.0
     } ?: 0.0
 
-    val winScore = (((winRate - 30.0) / 40.0).coerceIn(0.0, 1.0) * 100).toInt()
-    val plScore = ((plRatio / 2.5).coerceIn(0.0, 1.0) * 100).toInt()
+    val winScore = if (winRateRaw == null) 50 else (((winRate - 30.0) / 40.0).coerceIn(0.0, 1.0) * 100).toInt()
+    val plScore = if (plRatioRaw == null) 40 else ((plRatio / 2.5).coerceIn(0.0, 1.0) * 100).toInt()
     val riskScore = ((1.0 - mdd / 20.0).coerceIn(0.0, 1.0) * 100).toInt()
     val concScore = ((1.0 - ((maxPosRatio - 0.2) / 0.45).coerceIn(0.0, 1.0)) * 100).toInt()
     val totalScore = ((winScore * 0.25 + plScore * 0.25 + riskScore * 0.25 + concScore * 0.25)).toInt().coerceIn(0, 100)
@@ -414,22 +459,26 @@ private fun ReviewContent(appState: AppState, contentPadding: PaddingValues) {
         ringAnim.animateTo(totalScore / 100f, GlassMotion.springOf(damping = 0.85f, response = 0.65f))
     }
 
-    val suggestions = remember(winRate, plRatio, mdd, maxPosRatio, trading.totalFeesCny, trading.trades.size, appState.settings.tPlusOne) {
+    val suggestions = remember(winRateRaw, plRatioRaw, mdd, maxPosRatio, trading.totalFeesCny, trading.trades.size, appState.settings.tPlusOne) {
         buildList<Triple<String, String, Int>> {
             if (maxPosRatio > 0.35) {
                 add(Triple("控制单一标的集中度", "第一大重仓股占总资产 ${(maxPosRatio * 100).fixed(1)}%，单一黑天鹅冲击较大，建议单票仓位上限控制在 25%~30%。", 0))
             } else {
                 add(Triple("持仓分散度良好", "第一大重仓股仓位占比 ${(maxPosRatio * 100).fixed(1)}%，组合分散风险意识较好，继续坚持均衡配置。", 1))
             }
-            if (winRate < 48.0) {
-                add(Triple("胜率低于 48%，审视入场时机", "当前平仓胜率 ${winRate.fixed(1)}%。建议结合分时均线回踩、板块消息催化确认后再出手，减少追涨杀跌。", 2))
+            if (winRateRaw == null) {
+                add(Triple("尚无平仓样本", "完成至少一轮完整的买入与卖出后，系统将统计真实平仓胜率；当前该项按中性 50 分计入。", 3))
+            } else if (winRateRaw < 48.0) {
+                add(Triple("胜率低于 48%，审视入场时机", "当前平仓胜率 ${winRateRaw.fixed(1)}%。建议结合分时均线回踩、板块消息催化确认后再出手，减少追涨杀跌。", 2))
             } else {
-                add(Triple("开仓胜率达标", "当前平仓胜率 ${winRate.fixed(1)}%，入场逻辑执行有效；继续保持「先计划、后下单」的交易纪律。", 1))
+                add(Triple("开仓胜率达标", "当前平仓胜率 ${winRateRaw.fixed(1)}%，入场逻辑执行有效；继续保持「先计划、后下单」的交易纪律。", 1))
             }
-            if (plRatio < 1.2) {
-                add(Triple("盈亏比偏低，学会让利润奔跑", "当前平均盈亏比 ${plRatio.fixed(2)}。建议亏损达 -4%~-5% 坚决止损，盈利标的可沿 MA10 分批止盈。", 0))
+            if (plRatioRaw == null) {
+                add(Triple("盈亏比样本不足", "需要同时存在盈利与亏损的平仓记录才能计算平均盈亏比；当前该项按中性 40 分计入，建议继续积累交易样本。", 3))
+            } else if (plRatioRaw < 1.2) {
+                add(Triple("盈亏比偏低，学会让利润奔跑", "当前平均盈亏比 ${plRatioRaw.fixed(2)}。建议亏损达 -4%~-5% 坚决止损，盈利标的可沿 MA10 分批止盈。", 0))
             } else {
-                add(Triple("盈亏比结构健康", "平均盈亏比 ${plRatio.fixed(2)}，截断亏损、放大盈利的策略正在发挥作用。", 1))
+                add(Triple("盈亏比结构健康", "平均盈亏比 ${plRatioRaw.fixed(2)}，截断亏损、放大盈利的策略正在发挥作用。", 1))
             }
             val feeRatio = if (trading.initialCapital > 0) trading.totalFeesCny / trading.initialCapital * 100 else 0.0
             if (feeRatio > 0.25 || trading.trades.size > 45) {
@@ -447,96 +496,116 @@ private fun ReviewContent(appState: AppState, contentPadding: PaddingValues) {
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "score_card") {
-            AppCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(124.dp), contentAlignment = Alignment.Center) {
-                        val ringTrackColor = MiuixTheme.colorScheme.secondaryContainer
-                        val ringActiveColor = if (totalScore >= 70) finance.up else if (totalScore >= 50) MiuixTheme.colorScheme.primary else finance.gold
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val stroke = 10.dp.toPx()
-                            val inset = stroke / 2 + 2.dp.toPx()
-                            val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
-                            drawArc(
-                                color = ringTrackColor,
-                                startAngle = -90f,
-                                sweepAngle = 360f,
-                                useCenter = false,
-                                topLeft = Offset(inset, inset),
-                                size = arcSize,
-                                style = Stroke(width = stroke, cap = StrokeCap.Round),
-                            )
-                            drawArc(
-                                color = ringActiveColor,
-                                startAngle = -90f,
-                                sweepAngle = 360f * ringAnim.value,
-                                useCenter = false,
-                                topLeft = Offset(inset, inset),
-                                size = arcSize,
-                                style = Stroke(width = stroke, cap = StrokeCap.Round),
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("$totalScore", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
-                            Text("纪律评分", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        }
-                    }
-                    Spacer(Modifier.width(20.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("综合交易评级", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                            Spacer(Modifier.width(8.dp))
-                            TagPill(rating, color = MiuixTheme.colorScheme.primary)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "基于胜率、盈亏比、最大回撤与仓位集中度四维模型实时测算，帮助你在无风险模拟环境中养成机构级交易习惯。",
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceSecondary,
-                            lineHeight = 18.sp,
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(18.dp))
-                HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
-                Spacer(Modifier.height(14.dp))
-
-                DimensionBar("开仓胜率贡献 ($winScore)", winScore / 100f, finance.up)
-                Spacer(Modifier.height(12.dp))
-                DimensionBar("盈亏比控制 ($plScore)", plScore / 100f, MiuixTheme.colorScheme.primary)
-                Spacer(Modifier.height(12.dp))
-                DimensionBar("回撤控制能力 ($riskScore)", riskScore / 100f, finance.gold)
-                Spacer(Modifier.height(12.dp))
-                DimensionBar("仓位分散健康度 ($concScore)", concScore / 100f, finance.down)
-            }
-        }
-
-        item(key = "advice_title") {
-            SectionHeader(title = "专属复盘诊断建议", subtitle = "基于你当前真实模拟交易行为生成")
-        }
-
-        items(suggestions) { (title, desc, level) ->
-            val (tagText, col) = when (level) {
-                1 -> "保持" to finance.down
-                0 -> "风控提醒" to finance.up
-                2 -> "重点改进" to finance.gold
-                else -> "进阶技巧" to MiuixTheme.colorScheme.primary
-            }
-            AppCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Symbol(
-                        symbol = if (level == 1) MiuixIcons.Symbol.CheckmarkWithCircleBottom else if (level == 0) MiuixIcons.Symbol.HighRisk else MiuixIcons.Symbol.Info,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = col,
+        if (!hasSamples) {
+            item(key = "review_empty") {
+                AppCard {
+                    EmptyState(
+                        symbol = MiuixIcons.Symbol.AiSummary,
+                        title = "暂无交易复盘样本",
+                        description = "完成首笔模拟交易后，系统将基于胜率、盈亏比、最大回撤与仓位集中度生成专属诊断建议",
+                        actionLabel = "去行情选股",
+                        onAction = { appState.currentTab = 0 },
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                    TagPill(tagText, color = col)
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(desc, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceSecondary, lineHeight = 20.sp)
+            }
+        } else {
+            item(key = "score_card") {
+                AppCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.size(124.dp), contentAlignment = Alignment.Center) {
+                            val ringTrackColor = MiuixTheme.colorScheme.secondaryContainer
+                            val ringActiveColor = if (totalScore >= 70) finance.up else if (totalScore >= 50) MiuixTheme.colorScheme.primary else finance.gold
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val stroke = 10.dp.toPx()
+                                val inset = stroke / 2 + 2.dp.toPx()
+                                val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
+                                drawArc(
+                                    color = ringTrackColor,
+                                    startAngle = -90f,
+                                    sweepAngle = 360f,
+                                    useCenter = false,
+                                    topLeft = Offset(inset, inset),
+                                    size = arcSize,
+                                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                                )
+                                drawArc(
+                                    color = ringActiveColor,
+                                    startAngle = -90f,
+                                    sweepAngle = 360f * ringAnim.value,
+                                    useCenter = false,
+                                    topLeft = Offset(inset, inset),
+                                    size = arcSize,
+                                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("$totalScore", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
+                                Text("纪律评分", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            }
+                        }
+                        Spacer(Modifier.width(20.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("综合交易评级", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                Spacer(Modifier.width(8.dp))
+                                TagPill(rating, color = MiuixTheme.colorScheme.primary)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "基于胜率、盈亏比、最大回撤与仓位集中度四维模型实时测算，帮助你在无风险模拟环境中养成机构级交易习惯。",
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                lineHeight = 18.sp,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(18.dp))
+                    HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
+                    Spacer(Modifier.height(14.dp))
+
+                    DimensionBar("开仓胜率贡献", winScore / 100f, finance.up)
+                    Spacer(Modifier.height(12.dp))
+                    DimensionBar("盈亏比控制", plScore / 100f, MiuixTheme.colorScheme.primary)
+                    Spacer(Modifier.height(12.dp))
+                    DimensionBar("回撤控制能力", riskScore / 100f, finance.gold)
+                    Spacer(Modifier.height(12.dp))
+                    DimensionBar("仓位分散健康度", concScore / 100f, finance.down)
+                }
+            }
+
+            item(key = "advice_title") {
+                SectionHeader(title = "专属复盘诊断建议", subtitle = "基于你当前真实模拟交易行为生成")
+            }
+
+            items(suggestions, key = { it.first }) { (title, desc, level) ->
+                val (tagText, col) = when (level) {
+                    1 -> "保持" to finance.down
+                    0 -> "风控提醒" to finance.up
+                    2 -> "重点改进" to finance.gold
+                    else -> "进阶技巧" to MiuixTheme.colorScheme.primary
+                }
+                AppCard(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
+                        placementSpec = GlassMotion.springOf(damping = 0.86f, response = 0.38f),
+                        fadeOutSpec = GlassMotion.springOf(damping = 1f, response = 0.22f),
+                    ),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Symbol(
+                            symbol = if (level == 1) MiuixIcons.Symbol.CheckmarkWithCircleBottom else if (level == 0) MiuixIcons.Symbol.HighRisk else MiuixIcons.Symbol.Info,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = col,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                        TagPill(tagText, color = col)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(desc, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceSecondary, lineHeight = 20.sp)
+                }
             }
         }
     }
@@ -544,14 +613,19 @@ private fun ReviewContent(appState: AppState, contentPadding: PaddingValues) {
 
 @Composable
 private fun DimensionBar(label: String, value: Float, color: Color) {
+    val animated by animateFloatAsState(
+        targetValue = value.coerceIn(0f, 1f),
+        animationSpec = GlassMotion.springOf(damping = 0.9f, response = 0.55f),
+        label = "dimensionBar",
+    )
     Column {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceSecondary)
-            Text("${(value * 100).toInt()}%", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = color)
+            Text("${(animated * 100).toInt()}%", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = color)
         }
         Spacer(Modifier.height(6.dp))
         LinearProgressIndicator(
-            progress = value,
+            progress = animated,
             modifier = Modifier.fillMaxWidth(),
             colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = color),
             height = 6.dp,

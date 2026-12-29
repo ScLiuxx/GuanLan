@@ -61,7 +61,7 @@ fun WatchlistScreen(
     var descending by remember { mutableStateOf(true) }
 
     val stocks = market.watchlist.mapNotNull { market.stocks[it] }
-    val sorted = remember(stocks.size, market.tickCounter, sortMode, descending) {
+    val sorted = remember(stocks, market.tickCounter, sortMode, descending) {
         val list = stocks.toList()
         when (sortMode) {
             1 -> if (descending) list.sortedByDescending { it.changePct } else list.sortedBy { it.changePct }
@@ -79,7 +79,7 @@ fun WatchlistScreen(
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            modifier = Modifier.widthIn(max = 1080.dp).fillMaxWidth(),
+            modifier = Modifier.widthIn(max = 1240.dp).fillMaxWidth(),
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -89,11 +89,21 @@ fun WatchlistScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("我的自选", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onBackground)
-                        Spacer(Modifier.width(10.dp))
-                        TagPill(text = "${stocks.size} 只", color = MiuixTheme.colorScheme.primary)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("我的自选", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onBackground)
+                            Spacer(Modifier.width(10.dp))
+                            TagPill(text = "${stocks.size} 只", color = MiuixTheme.colorScheme.primary)
+                        }
+                        Text(
+                            text = "实时跟踪关注标的 · 点击排序标签切换升序 / 降序",
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onBackgroundVariant,
+                            maxLines = 1,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
                     }
+                    Spacer(Modifier.width(10.dp))
                     Button(
                         onClick = { appState.pickerMode = PickerMode.MANAGE_WATCHLIST },
                         colors = ButtonDefaults.buttonColorsPrimary(),
@@ -127,12 +137,13 @@ fun WatchlistScreen(
                     }
                     if (stocks.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("星标可移出自选 · 点击行查看详情", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                            val orderLabels = listOf("默认顺序", "涨跌幅", "最新价", "成交额")
-                            val orderDesc = if (sortMode == 0) orderLabels[0] else "${orderLabels[sortMode]}·${if (descending) "降序" else "升序"}"
-                            Text(orderDesc, fontSize = 11.sp, color = MiuixTheme.colorScheme.primary)
-                        }
+                        Text(
+                            text = "星标可移出自选 · 点击行查看详情 · 点击排序标签切换升序 / 降序",
+                            fontSize = 11.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -145,8 +156,9 @@ fun WatchlistScreen(
                 ) {
                     val labels = listOf("默认", "涨跌幅", "最新价", "成交额")
                     labels.forEachIndexed { idx, label ->
+                        val activeArrow = if (sortMode == idx && idx != 0) (if (descending) " ↓" else " ↑") else ""
                         FilterChip(
-                            label = label,
+                            label = label + activeArrow,
                             selected = sortMode == idx,
                             fontSize = 12,
                             onClick = {

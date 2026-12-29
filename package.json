@@ -1,12 +1,12 @@
 {
   "name": "minglan-pro-trading-terminal",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "明澜智投 Pro — 接入腾讯真实行情、基于 Miuix 0.9.5-rc07 的 Compose Multiplatform 模拟炒股终端",
   "scripts": {
     "build": "if [ -d .cache/gradle-home ]; then export GRADLE_USER_HOME=\"$PWD/.cache/gradle-home\"; fi; ./gradlew wasmJsBrowserDevelopmentExecutableDistribution --no-daemon --max-workers=1",
     "build:prod": "if [ -d .cache/gradle-home ]; then export GRADLE_USER_HOME=\"$PWD/.cache/gradle-home\"; fi; ./gradlew wasmJsBrowserProductionExecutableDistribution --no-daemon --max-workers=1",
-    "build:apk": "if [ -d .cache/gradle-home ]; then export GRADLE_USER_HOME=\"$PWD/.cache/gradle-home\"; fi; if [ -d .cache/android-sdk ]; then export ANDROID_HOME=\"$PWD/.cache/android-sdk\"; fi; if [ -z \"$JAVA_HOME\" ] && [ -d /root/.local/share/mise/installs/java/17.0.21.1+2 ]; then export JAVA_HOME=/root/.local/share/mise/installs/java/17.0.21.1+2; fi; ./gradlew :androidApp:assembleDebug --no-daemon --max-workers=1 && cp androidApp/build/outputs/apk/debug/androidApp-debug.apk MingLanPro-1.2.0.apk",
+    "build:apk": "if [ -d .cache/gradle-home ]; then export GRADLE_USER_HOME=\"$PWD/.cache/gradle-home\"; fi; if [ -d .cache/android-sdk ]; then export ANDROID_HOME=\"$PWD/.cache/android-sdk\"; fi; if [ -z \"$JAVA_HOME\" ] && [ -d /root/.local/share/mise/installs/java/17.0.21.1+2 ]; then export JAVA_HOME=/root/.local/share/mise/installs/java/17.0.21.1+2; fi; ./gradlew :androidApp:assembleDebug --no-daemon --max-workers=1 && cp androidApp/build/outputs/apk/debug/androidApp-debug.apk MingLanPro-1.3.0.apk",
     "start": "node server.mjs",
     "dev": "node server.mjs"
   },

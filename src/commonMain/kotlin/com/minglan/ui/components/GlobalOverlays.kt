@@ -37,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +59,7 @@ import com.minglan.util.tradingTimeLabel
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Surface
@@ -229,16 +232,12 @@ fun GlobalOverlays(
             ) {
                 if (filtered.isEmpty()) {
                     item(key = "search_empty") {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                "未找到匹配的标的，试试其他名称/代码/板块关键词",
-                                fontSize = 13.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                        }
+                        EmptyState(
+                            symbol = MiuixIcons.Symbol.Search,
+                            title = "未找到匹配的标的",
+                            description = "试试其他名称 / 代码 / 板块关键词，或切换上方市场筛选",
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
                     }
                 }
                 items(filtered, key = { it.code }) { s ->
@@ -278,16 +277,25 @@ fun GlobalOverlays(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(s.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = s.name,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MiuixTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
                                     Spacer(Modifier.width(6.dp))
                                     MarketTag(s.market.shortLabel, s.code)
                                 }
                                 Spacer(Modifier.height(3.dp))
-                                Text("${s.code} · ${s.sector}", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+                                Text("${s.code} · ${s.sector}", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TabularNums)
                             }
+                            Spacer(Modifier.width(8.dp))
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(s.price.fixed(s.decimals), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = changeColor(s.changePct, finance))
-                                Text(formatPct(s.changePct), fontSize = 11.sp, color = changeColor(s.changePct, finance))
+                                Text(s.price.fixed(s.decimals), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = changeColor(s.changePct, finance), style = TabularNums)
+                                Text(formatPct(s.changePct), fontSize = 11.sp, color = changeColor(s.changePct, finance), style = TabularNums)
                             }
                             Spacer(Modifier.width(8.dp))
                             IconButton(
@@ -341,7 +349,13 @@ fun GlobalOverlays(
                 }
                 Spacer(Modifier.height(14.dp))
                 if (appState.settings.useRealData && market.realConnected && !market.realIntradayLoaded.contains(iq.id)) {
-                    Box(modifier = Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().height(220.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        CircularProgressIndicator(size = 24.dp)
+                        Spacer(Modifier.height(10.dp))
                         Text("正在从腾讯财经同步指数分时…", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     }
                 } else {
@@ -403,14 +417,18 @@ fun GlobalOverlays(
                     insideMargin = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
                 )
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp)) {
-                    Text("主题种子色", fontSize = 16.sp, color = MiuixTheme.colorScheme.onSurface)
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("主题种子色", fontSize = 16.sp, color = MiuixTheme.colorScheme.onSurface)
+                        val seedName = SeedColorOptions.getOrNull(s.seedColorIndex)?.first ?: SeedColorOptions.first().first
+                        Text(seedName, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.primary)
+                    }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         SeedColorOptions.forEachIndexed { idx, (name, color) ->
                             val selected = s.seedColorIndex == idx
                             Surface(
                                 onClick = { appState.updateSettings { it.copy(seedColorIndex = idx) } },
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(38.dp).semantics { contentDescription = "主题种子色 $name" },
                                 shape = CircleShape,
                                 color = Color.Transparent,
                                 shadowElevation = 0.dp,
@@ -566,7 +584,7 @@ fun GlobalOverlays(
                 insideMargin = PaddingValues(16.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("明澜智投 Pro v1.2.0 · 模拟交易终端", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface)
+                Text("明澜智投 Pro v1.3.0 · 模拟交易终端", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "UI 与动效基于 Miuix 0.9.5-rc07（Glass 毛玻璃、Squircle 连续圆角、Folme 弹簧物理、miuix-nav 一镜到底、Variable Symbol 动态字重）· Compose Multiplatform（Android / Web Wasm）。\n行情来自腾讯财经公开接口（分时/日K/五档受免费源覆盖范围限制），交易撮合、持仓与资讯快讯为本地模拟，仅用于学习与模拟练习，不构成任何投资建议。",
@@ -590,6 +608,7 @@ fun GlobalOverlays(
         if (p != null) {
             val st = market.stocks[p.code]
             val f = trading.feeBreakdown(st ?: return@GlassDialog, p.side, p.price, p.qty)
+            val estAmount = p.price * p.qty * st.fxToCny
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     "${if (p.side == OrderSide.BUY) "买入" else "卖出"}  ${st.name}（${st.code}）",
@@ -601,6 +620,7 @@ fun GlobalOverlays(
                 ConfirmLine("委托方式", p.type.label)
                 ConfirmLine("委托价格", if (p.type == OrderType.MARKET) "市价（参考 ${st.price.fixed(st.decimals)}）" else p.price.fixed(st.decimals))
                 ConfirmLine("委托数量", "${p.qty} 股")
+                ConfirmLine("预估金额", formatCny(estAmount))
                 ConfirmLine("预估税费", formatCny(f.total))
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
@@ -723,6 +743,6 @@ private fun SettingGroupTitle(title: String) {
 private fun ConfirmLine(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        Text(value, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
+        Text(value, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface, style = TabularNums)
     }
 }

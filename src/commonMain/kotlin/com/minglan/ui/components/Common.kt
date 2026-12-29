@@ -256,6 +256,7 @@ fun MetricCell(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             fontSize = 11.sp,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(4.dp))
         val animatedValueColor by animateColorAsState(valueColor, animationSpec = GlassMotion.springOf(damping = 1f, response = 0.32f), label = "metricColor")

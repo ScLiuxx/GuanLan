@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minglan.model.Market
@@ -53,6 +54,7 @@ import com.minglan.util.formatTradeDate
 import com.minglan.util.tradingTimeLabel
 import com.minglan.ui.components.AppCard
 import com.minglan.ui.components.ChangePill
+import com.minglan.ui.components.EmptyState
 import com.minglan.ui.components.FilterChip
 import com.minglan.ui.components.LiveStatusDot
 import com.minglan.ui.components.MarketTag
@@ -256,7 +258,16 @@ fun MarketScreen(
                             onClick = { appState.selectedIndexId = idx.id },
                         ) {
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(idx.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurfaceSecondary, maxLines = 1)
+                                Text(
+                                    text = idx.name,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                Spacer(Modifier.width(4.dp))
                                 TagPill(text = idx.market.shortLabel, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 9)
                             }
                             Spacer(Modifier.height(6.dp))
@@ -308,16 +319,22 @@ fun MarketScreen(
                         modifier = Modifier.fillMaxWidth().height(10.dp).clip(rememberSquircleShape(RoundedCornerShape(5.dp))),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Box(Modifier.weight(upW.coerceAtLeast(0.015f)).height(10.dp).background(finance.up))
-                        Box(Modifier.weight(((flatCount.toFloat() / totalCount).coerceAtLeast(0.015f))).height(10.dp).background(finance.flat.copy(alpha = 0.35f)))
-                        Box(Modifier.weight(downW.coerceAtLeast(0.015f)).height(10.dp).background(finance.down))
+                        // 仅绘制真实存在的分段，避免平盘为 0 时仍出现误导性的灰色小段
+                        if (upCount > 0) Box(Modifier.weight(upW.coerceAtLeast(0.02f)).height(10.dp).background(finance.up))
+                        if (flatCount > 0) Box(Modifier.weight((flatCount.toFloat() / totalCount).coerceAtLeast(0.02f)).height(10.dp).background(finance.flat.copy(alpha = 0.35f)))
+                        if (downCount > 0) Box(Modifier.weight(downW.coerceAtLeast(0.02f)).height(10.dp).background(finance.down))
                     }
                     Spacer(Modifier.height(12.dp))
+                    val limitColor = when {
+                        limitUpCount > limitDownCount -> finance.up
+                        limitDownCount > limitUpCount -> finance.down
+                        else -> finance.flat
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         MetricCell("上涨家数", "${upCount} 家", valueColor = finance.up, modifier = Modifier.weight(1f))
                         MetricCell("平盘", "${flatCount} 家", valueColor = finance.flat, modifier = Modifier.weight(0.8f))
                         MetricCell("下跌家数", "${downCount} 家", valueColor = finance.down, modifier = Modifier.weight(1f))
-                        MetricCell("涨停 / 跌停", "$limitUpCount / $limitDownCount", valueColor = finance.up, align = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1.2f))
+                        MetricCell("涨停 / 跌停", "$limitUpCount / $limitDownCount", valueColor = limitColor, align = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1.2f))
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -345,7 +362,7 @@ fun MarketScreen(
                     onSelect = { viewMode = it },
                     backdrop = backdrop,
                     modifier = Modifier.fillMaxWidth(),
-                    height = 40.dp,
+                    height = 38.dp,
                 )
             }
 
@@ -372,16 +389,28 @@ fun MarketScreen(
                     }
                 }
 
-                items(filteredStocks, key = { it.code }) { stock ->
-                    StockRow(
-                        stock = stock,
-                        appState = appState,
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
-                            placementSpec = GlassMotion.springOf(damping = 0.86f, response = 0.38f),
-                            fadeOutSpec = GlassMotion.springOf(damping = 1f, response = 0.22f),
-                        ),
-                    )
+                if (filteredStocks.isEmpty()) {
+                    item(key = "filtered_empty") {
+                        AppCard {
+                            EmptyState(
+                                symbol = MiuixIcons.Symbol.Search,
+                                title = "该市场暂无符合条件的标的",
+                                description = "切换上方市场筛选或调整排序方式后再看看",
+                            )
+                        }
+                    }
+                } else {
+                    items(filteredStocks, key = { it.code }) { stock ->
+                        StockRow(
+                            stock = stock,
+                            appState = appState,
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
+                                placementSpec = GlassMotion.springOf(damping = 0.86f, response = 0.38f),
+                                fadeOutSpec = GlassMotion.springOf(damping = 1f, response = 0.22f),
+                            ),
+                        )
+                    }
                 }
             } else {
                 item(key = "sector_hint") {
@@ -407,11 +436,17 @@ fun MarketScreen(
                                         val intensity = (abs(s.changePct) / 3.2).coerceIn(0.12, 0.92).toFloat()
                                         val baseCol = if (s.changePct >= 0) finance.up else finance.down
                                         val sectorBg by animateColorAsState(
-                                            targetValue = baseCol.copy(alpha = intensity * (if (isDark) 0.65f else 0.78f)),
+                                            targetValue = baseCol.copy(alpha = intensity * (if (isDark) 0.55f else 0.46f)),
                                             animationSpec = GlassMotion.springOf(damping = 1f, response = 0.5f),
                                             label = "sectorHeatBg",
                                         )
-                                        val solidText = intensity > 0.45f
+                                        // 浅色模式色块为浅底，统一使用深色文字与加深强调色保证对比度；深色模式高热度切换白字
+                                        val solidText = isDark && intensity > 0.42f
+                                        val accentText = when {
+                                            solidText -> Color.White
+                                            isDark -> baseCol
+                                            else -> Color(baseCol.red * 0.62f, baseCol.green * 0.62f, baseCol.blue * 0.62f, 1f)
+                                        }
                                         AppCard(
                                             modifier = Modifier.weight(1f).heightIn(min = 142.dp),
                                             cornerRadius = 18.dp,
@@ -428,6 +463,7 @@ fun MarketScreen(
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = if (solidText) Color.White else MiuixTheme.colorScheme.onSurface,
                                                 maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                             Spacer(Modifier.height(5.dp))
                                             AnimatedNumText(
@@ -435,7 +471,7 @@ fun MarketScreen(
                                                 numericValue = s.changePct,
                                                 fontSize = 21.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (solidText) Color.White else baseCol,
+                                                color = accentText,
                                             )
                                             Spacer(Modifier.height(6.dp))
                                             Text(
@@ -443,13 +479,16 @@ fun MarketScreen(
                                                 fontSize = 11.sp,
                                                 color = if (solidText) Color.White.copy(alpha = 0.9f) else MiuixTheme.colorScheme.onSurfaceSecondary,
                                                 maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                             Spacer(Modifier.height(2.dp))
                                             Text(
                                                 text = "净流${if (s.netInflowYi >= 0) "+" else ""}${s.netInflowYi.fixed(1)}亿 · ${s.amountYi.fixed(0)}亿成交",
                                                 fontSize = 10.sp,
-                                                color = if (solidText) Color.White.copy(alpha = 0.84f) else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                                color = if (solidText) Color.White.copy(alpha = 0.84f) else MiuixTheme.colorScheme.onSurfaceSecondary,
                                                 maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = TabularNums,
                                             )
                                         }
                                     }

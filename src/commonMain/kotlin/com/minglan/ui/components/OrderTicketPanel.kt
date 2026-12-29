@@ -25,6 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -167,24 +169,35 @@ fun OrderTicketPanel(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stock.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface, maxLines = 1)
+                        Text(
+                            text = stock.name,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
                         Spacer(Modifier.width(6.dp))
                         MarketTag(stock.market.shortLabel, stock.code)
                     }
                     Spacer(Modifier.height(3.dp))
-                    Text("${stock.code} · ${stock.sector} · 每手 ${stock.lotSize} 股", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${stock.code} · ${stock.sector} · 每手 ${stock.lotSize} 股", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TabularNums)
                 }
+                Spacer(Modifier.width(8.dp))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = "${stock.currency}${stock.price.fixed(stock.decimals)}",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         color = changeColor(stock.changePct, finance),
+                        style = TabularNums,
                     )
                     Text(
                         text = formatPct(stock.changePct),
                         fontSize = 11.sp,
                         color = changeColor(stock.changePct, finance),
+                        style = TabularNums,
                     )
                 }
                 Spacer(Modifier.width(6.dp))
@@ -219,7 +232,7 @@ fun OrderTicketPanel(
                     minWidth = 42.dp,
                     minHeight = 46.dp,
                 ) {
-                    Text("−", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
+                    Text("−", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface, modifier = Modifier.semantics { contentDescription = "委托价下调一档" })
                 }
                 Spacer(Modifier.width(8.dp))
                 TextField(
@@ -240,7 +253,7 @@ fun OrderTicketPanel(
                     minWidth = 42.dp,
                     minHeight = 46.dp,
                 ) {
-                    Text("+", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
+                    Text("+", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface, modifier = Modifier.semantics { contentDescription = "委托价上调一档" })
                 }
             }
 
@@ -304,7 +317,7 @@ fun OrderTicketPanel(
                 minWidth = 42.dp,
                 minHeight = 46.dp,
             ) {
-                Text("−", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
+                Text("−", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface, modifier = Modifier.semantics { contentDescription = "委托数量减少一手" })
             }
             Spacer(Modifier.width(8.dp))
             TextField(
@@ -322,7 +335,7 @@ fun OrderTicketPanel(
                 minWidth = 42.dp,
                 minHeight = 46.dp,
             ) {
-                Text("+", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
+                Text("+", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface, modifier = Modifier.semantics { contentDescription = "委托数量增加一手" })
             }
         }
 
@@ -365,6 +378,7 @@ fun OrderTicketPanel(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                style = TabularNums,
             )
         }
 
@@ -414,6 +428,7 @@ fun OrderTicketPanel(
                         if (stock.market == com.minglan.model.Market.HK || stock.market == com.minglan.model.Market.US) "（已按汇率折算人民币）" else "",
                     fontSize = 11.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = TabularNums,
                 )
                 Spacer(Modifier.height(8.dp))
                 HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
@@ -463,7 +478,11 @@ fun OrderTicketPanel(
         }
 
         Text(
-            text = "模拟盘撮合 · 限价单挂出后随行情跳动自动成交，可在下方委托列表撤单",
+            text = if (closeSheetOnSuccess) {
+                "模拟盘撮合 · 限价单随行情自动成交，可前往「交易」页查看委托与撤单"
+            } else {
+                "模拟盘撮合 · 限价单随行情自动成交，可在下方委托列表撤单"
+            },
             fontSize = 11.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.padding(top = 8.dp, bottom = 6.dp),
@@ -479,6 +498,6 @@ private fun SummaryLine(label: String, value: String, valueColor: Color) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceSecondary)
-        Text(value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = valueColor)
+        Text(value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = valueColor, style = TabularNums)
     }
 }

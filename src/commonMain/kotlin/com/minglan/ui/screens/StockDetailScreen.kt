@@ -154,11 +154,25 @@ fun StockDetailScreen(
                 }
                 Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stock.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onBackground, maxLines = 1)
+                        Text(
+                            text = stock.name,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MiuixTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
                         Spacer(Modifier.width(8.dp))
                         MarketTag(stock.market.shortLabel, stock.code)
                     }
-                    Text("${stock.code} · ${stock.sector}", fontSize = 11.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, maxLines = 1)
+                    Text(
+                        text = "${stock.code} · ${stock.sector}",
+                        fontSize = 11.sp,
+                        color = MiuixTheme.colorScheme.onBackgroundVariant,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
                 }
                 IconButton(
                     onClick = { appState.toggleWatch(code) },
@@ -232,8 +246,8 @@ fun StockDetailScreen(
                                 Text("同步 ${market.lastRealSyncLabel}", fontSize = 10.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                             }
                             Spacer(Modifier.height(6.dp))
-                            Text("量 ${formatQty(stock.volume, stock.isAshare)}", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
-                            Text("额 ${formatCompactCn(stock.amount)}", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            Text("量 ${formatQty(stock.volume, stock.isAshare)}", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface, style = TabularNums)
+                            Text("额 ${formatCompactCn(stock.amount)}", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, style = TabularNums)
                         }
                     }
                     Spacer(Modifier.height(14.dp))
@@ -498,6 +512,7 @@ fun StockDetailScreen(
                             fontSize = 11.sp,
                             color = changeColor(trading.positionPnlCny(pos, stock), finance),
                             modifier = Modifier.padding(bottom = 8.dp),
+                            style = TabularNums,
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -546,7 +561,12 @@ private fun DayRangeIndicator(
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("低 ${low.fixed(decimals)}", fontSize = 11.sp, color = finance.down, style = TabularNums)
-            Text("日内价格位置 · 刻度为昨收", fontSize = 10.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text(
+                text = if (high > low && prevClose in low..high) "日内价格位置 · 刻度为昨收" else "日内价格位置 · 昨收在今日区间外",
+                fontSize = 10.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+            )
             Text("高 ${high.fixed(decimals)}", fontSize = 11.sp, color = finance.up, style = TabularNums)
         }
         Spacer(Modifier.height(8.dp))
@@ -566,7 +586,7 @@ private fun DayRangeIndicator(
                         )
                     ),
             )
-            if (high > low) {
+            if (high > low && prevClose in low..high) {
                 Box(
                     modifier = Modifier
                         .padding(start = ((travel + 12.dp) * refPos).coerceAtLeast(0.dp))

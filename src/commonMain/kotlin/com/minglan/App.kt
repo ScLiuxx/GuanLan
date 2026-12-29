@@ -31,6 +31,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import com.minglan.nav.AppRoute
 import com.minglan.nav.PredictiveBackGate
@@ -162,7 +167,18 @@ fun MingLanApp(textStyles: TextStyles = MiuixTheme.textStyles) {
             contentWindowInsets = WindowInsets(0),
             snackbarHost = { SnackbarHost(appState.snackbarHostState) },
         ) { _ ->
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    // 桌面端 Esc 逐层关闭最上层浮层（确认框 → 快捷下单 → 指数/选股/搜索 → 对话框 → 设置）
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                            dismissTopOverlay(appState)
+                        } else {
+                            false
+                        }
+                    },
+            ) {
                 // 1. 纯背景采样层（所有 Glass 组件通过 backdrop 采样这里，避免自采样）
                 Box(
                     modifier = Modifier
@@ -381,4 +397,37 @@ private fun AmbientAuroraBackground() {
             center = Offset(w * (0.45f + drift2 * 0.2f), h * 0.95f),
         )
     }
+}
+
+/** 关闭当前最上层浮层，返回是否消费了本次 Esc。 */
+private fun dismissTopOverlay(appState: AppState): Boolean = when {
+    appState.orderConfirm != null -> {
+        appState.orderConfirm = null
+        true
+    }
+    appState.quickTradeRequest != null -> {
+        appState.quickTradeRequest = null
+        true
+    }
+    appState.selectedIndexId != null -> {
+        appState.selectedIndexId = null
+        true
+    }
+    appState.pickerMode != null -> {
+        appState.pickerMode = null
+        true
+    }
+    appState.showResetDialog -> {
+        appState.showResetDialog = false
+        true
+    }
+    appState.showSettleDialog -> {
+        appState.showSettleDialog = false
+        true
+    }
+    appState.showSettings -> {
+        appState.showSettings = false
+        true
+    }
+    else -> false
 }

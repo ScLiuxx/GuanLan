@@ -148,7 +148,7 @@ fun PortfolioScreen(
                 ) {
                     Column {
                         Text("资产总览", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onBackground)
-                        Text("模拟信用账户 · 人民币统一折算（CNY）", fontSize = 12.sp, color = MiuixTheme.colorScheme.onBackgroundVariant)
+                        Text("模拟账户 · 人民币统一折算（CNY）", fontSize = 12.sp, color = MiuixTheme.colorScheme.onBackgroundVariant)
                     }
                     IconButton(
                         onClick = { appState.updateSettings { it.copy(hideAssets = !it.hideAssets) } },
@@ -248,19 +248,37 @@ fun PortfolioScreen(
                                 }
                             }
                             Spacer(Modifier.height(12.dp))
+                            val posRatioTarget = if (equity > 0) (mktVal / equity).coerceIn(0.0, 1.0) else 0.0
                             val posRatio by androidx.compose.animation.core.animateFloatAsState(
-                                targetValue = if (equity > 0) (mktVal / equity).coerceIn(0.0, 1.0).toFloat() else 0f,
+                                targetValue = posRatioTarget.toFloat(),
                                 animationSpec = top.yukonga.miuix.kmp.glass.GlassMotion.springOf(0.9f, 0.5f),
                                 label = "assetAllocBar",
                             )
                             Row(
-                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.16f)),
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    "持仓占比 ${(posRatioTarget * 100).fixed(1)}%",
+                                    fontSize = 10.sp,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    style = TabularNums,
+                                )
+                                Text(
+                                    "现金及冻结 ${((1.0 - posRatioTarget) * 100).fixed(1)}%",
+                                    fontSize = 10.sp,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    style = TabularNums,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(rememberSquircleShape(RoundedCornerShape(3.dp))).background(Color.White.copy(alpha = 0.16f)),
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth(posRatio)
                                         .height(6.dp)
-                                        .clip(RoundedCornerShape(3.dp))
+                                        .clip(rememberSquircleShape(RoundedCornerShape(3.dp)))
                                         .background(Color.White.copy(alpha = 0.92f)),
                                 )
                             }
@@ -282,7 +300,9 @@ fun PortfolioScreen(
                     Spacer(Modifier.height(10.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(8.dp).background(if (equity >= trading.initialCapital) finance.up else finance.down, RoundedCornerShape(4.dp)))
+                            // 今日分时以昨收资产为基准，其余区间以初始本金为基准，保证图例颜色与曲线一致
+                            val legendBase = if (rangeIndex == 0) trading.prevDayEquity else trading.initialCapital
+                            Box(Modifier.size(8.dp).background(if (equity >= legendBase) finance.up else finance.down, RoundedCornerShape(4.dp)))
                             Spacer(Modifier.width(4.dp))
                             Text("我的资产", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceSecondary)
                             Spacer(Modifier.width(12.dp))
@@ -315,7 +335,7 @@ fun PortfolioScreen(
                             MetricCell(
                                 "最大回撤",
                                 if (mdd <= 0.0001) "0.00%" else "-${mdd.fixed(2)}%",
-                                valueColor = finance.down,
+                                valueColor = if (mdd <= 0.0001) finance.flat else finance.down,
                                 modifier = Modifier.weight(1f),
                             )
                             MetricCell("夏普比率(年化)", sharpe.fixed(2), modifier = Modifier.weight(1f), align = TextAlign.End)
@@ -341,7 +361,7 @@ fun PortfolioScreen(
                         TagPill("${positions.size} 只", color = MiuixTheme.colorScheme.primary)
                     }
                     if (positions.isNotEmpty() && equity > 0) {
-                        Text("仓位 ${(mktVal / equity * 100).fixed(1)}%", fontSize = 12.sp, color = MiuixTheme.colorScheme.onBackgroundVariant)
+                        Text("仓位 ${(mktVal / equity * 100).fixed(1)}%", fontSize = 12.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, style = TabularNums)
                     }
                 }
             }
@@ -386,15 +406,24 @@ fun PortfolioScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(s.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            text = s.name,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MiuixTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
                                         Spacer(Modifier.width(6.dp))
                                         MarketTag(s.market.shortLabel, s.code)
                                     }
-                                    Text("${s.code} · ${s.currency}${s.price.fixed(s.decimals)}", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                    Text("${s.code} · ${s.currency}${s.price.fixed(s.decimals)}", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, style = TabularNums)
                                 }
+                                Spacer(Modifier.width(8.dp))
                                 Column(horizontalAlignment = Alignment.End) {
-                                    Text(money(mkt), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
-                                    Text("市值", fontSize = 10.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                    Text(money(mkt), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface, style = TabularNums)
+                                    Text("持仓市值", fontSize = 10.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
@@ -415,8 +444,8 @@ fun PortfolioScreen(
                             Spacer(Modifier.height(12.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("浮动盈亏 ${money(pnl, plus = true)}", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = changeColor(pnl, finance))
-                                    Text("今日 ${money(dayPnl, plus = true)}", fontSize = 11.sp, color = changeColor(dayPnl, finance), modifier = Modifier.padding(top = 2.dp))
+                                    Text("浮动盈亏 ${money(pnl, plus = true)}", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = changeColor(pnl, finance), style = TabularNums)
+                                    Text("今日 ${money(dayPnl, plus = true)}", fontSize = 11.sp, color = changeColor(dayPnl, finance), modifier = Modifier.padding(top = 2.dp), style = TabularNums)
                                 }
                                 Button(
                                     onClick = { appState.openQuickTrade(pos.code, OrderSide.BUY) },
