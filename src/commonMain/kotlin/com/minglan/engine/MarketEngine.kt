@@ -78,14 +78,14 @@ class MarketEngine {
     )
 
     val sectors: List<String> = listOf(
-        "半导体", "人工智能", "新能源", "智能车", "白酒消费", "金融", "医药生物", "港股科技", "美股科技", "其他蓝筹"
+        "半导体", "人工智能", "新能源", "智能车", "白酒消费", "金融", "医药生物", "港股科技", "美股科技"
     )
 
     init {
         seedStocks()
         seedIndices()
         resetSectorDrift()
-        newsFeed.addAll(newsPool.take(8).mapIndexed { idx, n -> n.copy(id = idx + 1L, timeLabel = tradingTimeLabel(12 + idx * 7)) })
+        newsFeed.addAll(newsPool.take(8).reversed().mapIndexed { idx, n -> n.copy(id = idx + 1L, timeLabel = tradingTimeLabel(72 - idx * 6)) })
         watchlist.addAll(
             listOf(
                 "600519.SH", "300750.SZ", "688981.SH", "00700.HK", "NVDA.US", "002594.SZ",
@@ -240,7 +240,7 @@ class MarketEngine {
             val open = prev
             val high = max(open, close) * (1.0 + rnd.nextDouble(0.002, volStep * 3.2))
             val low = min(open, close) * (1.0 - rnd.nextDouble(0.002, volStep * 3.2))
-            val baseVol = stock.floatCapYi * 1e8 / stock.prevClose * (stock.turnoverRate.coerceAtLeast(1.0) / 100.0 / 120.0)
+            val baseVol = stock.floatCapYi * 1e8 / stock.prevClose * 0.024
             val v = baseVol * (0.55 + rnd.nextDouble() * 1.2)
             daily.add(Candle(dates[i], open.roundTo(stock.decimals), high.roundTo(stock.decimals), low.roundTo(stock.decimals), close.roundTo(stock.decimals), v))
             prev = close
@@ -262,16 +262,21 @@ class MarketEngine {
             val startP = if (d == 0) daily[115].open else daily[115 + d].open
             val dayPoints = ArrayList<PricePoint>(49)
             var p = startP
+            var daySum = 0.0
             for (k in 0 until 49) {
                 val m = k * 5
                 p = if (k == 48) dayClose else (p * (1.0 + (rnd.nextDouble() - 0.5) * volStep * 2.2))
+                val rp = p.roundTo(stock.decimals)
+                daySum += rp
+                val runAvg = daySum / (k + 1)
+                val barV = stock.floatCapYi * 1e8 / stock.prevClose * 0.0005 * (0.5 + rnd.nextDouble()) * (if (k < 6 || k > 43) 1.6 else 0.85)
                 dayPoints.add(
                     PricePoint(
                         minuteIndex = d * 241 + m,
                         label = tradingTimeLabel(m),
-                        price = p.roundTo(stock.decimals),
-                        avg = p.roundTo(stock.decimals),
-                        volume = stock.volume * 0.01,
+                        price = rp,
+                        avg = runAvg.roundTo(stock.decimals),
+                        volume = barV,
                     )
                 )
             }
@@ -485,7 +490,8 @@ class MarketEngine {
 
     fun triggerManualNews(positive: Boolean): NewsItem {
         val candidates = newsPool.filter { if (positive) it.direction >= 0 else it.direction < 0 }
-        val base = candidates.random(random)
+        val fresh = candidates.filter { c -> newsFeed.take(8).none { it.title == c.title } }
+        val base = (if (fresh.isNotEmpty()) fresh else candidates).random(random)
         val item = base.copy(id = ++newsSeq, timeLabel = tradingTimeLabel(simMinute))
         injectNews(item)
         return item.copy(id = newsSeq, timeLabel = tradingTimeLabel(simMinute))
@@ -592,7 +598,9 @@ class MarketEngine {
         }
 
         if (tickCounter % 12L == 0L) {
-            val nextNews = newsPool[(tickCounter / 12L % newsPool.size).toInt()]
+            val fresh = newsPool.filter { candidate -> newsFeed.take(10).none { it.title == candidate.title } }
+            val poolToUse = if (fresh.isNotEmpty()) fresh else newsPool
+            val nextNews = poolToUse[(tickCounter / 12L % poolToUse.size).toInt()]
             injectNews(nextNews)
         }
     }

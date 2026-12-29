@@ -60,6 +60,7 @@ import com.minglan.ui.components.StockRow
 import com.minglan.ui.components.TagPill
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.basic.IconButton
+import androidx.compose.foundation.layout.BoxWithConstraints
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassTabRow
@@ -126,13 +127,15 @@ fun MarketScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "topbar") {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val compactTop = maxWidth < 560.dp
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(if (compactTop) 38.dp else 42.dp)
                             .clip(rememberSquircleShape(RoundedCornerShape(13.dp)))
                             .background(Brush.linearGradient(listOf(MiuixTheme.colorScheme.primary, MiuixTheme.colorScheme.primary.copy(alpha = 0.65f)))),
                         contentAlignment = Alignment.Center,
@@ -147,12 +150,14 @@ fun MarketScreen(
                     Spacer(Modifier.width(11.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("明澜智投", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onBackground, maxLines = 1)
-                            Spacer(Modifier.width(8.dp))
-                            TagPill(text = "PRO 模拟盘", color = MiuixTheme.colorScheme.primary)
+                            Text("明澜智投", fontSize = if (compactTop) 19.sp else 21.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onBackground, maxLines = 1)
+                            if (!compactTop) {
+                                Spacer(Modifier.width(8.dp))
+                                TagPill(text = "PRO 模拟盘", color = MiuixTheme.colorScheme.primary)
+                            }
                         }
                         Text(
-                            text = "MINGLAN PRO  ·  ${formatTradeDate(market.calendarY, market.calendarM, market.calendarD)}  ·  第 ${market.dayIndex} 交易日",
+                            text = if (compactTop) "模拟盘 · 第 ${market.dayIndex} 交易日" else "MINGLAN PRO  ·  ${formatTradeDate(market.calendarY, market.calendarM, market.calendarD)}  ·  第 ${market.dayIndex} 交易日",
                             fontSize = 11.sp,
                             color = MiuixTheme.colorScheme.onBackgroundVariant,
                             maxLines = 1,
@@ -192,17 +197,19 @@ fun MarketScreen(
                             tint = MiuixTheme.colorScheme.onBackground,
                         )
                     }
-                    IconButton(
-                        onClick = { appState.updateSettings { s -> s.copy(darkMode = if (isDark) 1 else 2) } },
-                        minWidth = 36.dp,
-                        minHeight = 36.dp,
-                    ) {
-                        Symbol(
-                            symbol = MiuixIcons.Symbol.LightDarkMode,
-                            contentDescription = "切换深浅色",
-                            modifier = Modifier.size(20.dp),
-                            tint = MiuixTheme.colorScheme.onBackground,
-                        )
+                    if (!compactTop) {
+                        IconButton(
+                            onClick = { appState.updateSettings { s -> s.copy(darkMode = if (isDark) 1 else 2) } },
+                            minWidth = 36.dp,
+                            minHeight = 36.dp,
+                        ) {
+                            Symbol(
+                                symbol = MiuixIcons.Symbol.LightDarkMode,
+                                contentDescription = "切换深浅色",
+                                modifier = Modifier.size(20.dp),
+                                tint = MiuixTheme.colorScheme.onBackground,
+                            )
+                        }
                     }
                     IconButton(
                         onClick = { appState.showSettings = true },
@@ -216,6 +223,7 @@ fun MarketScreen(
                             tint = MiuixTheme.colorScheme.onBackground,
                         )
                     }
+                }
                 }
             }
 
@@ -333,7 +341,7 @@ fun MarketScreen(
                             backdrop = backdrop,
                             modifier = Modifier.fillMaxWidth(),
                             height = 36.dp,
-                            colors = GlassTabRowDefaults.neutralColors(),
+                            colors = GlassTabRowDefaults.primaryColors(containerColor = MiuixTheme.colorScheme.surfaceContainerHigh),
                         )
                     }
                 }
@@ -351,7 +359,7 @@ fun MarketScreen(
                     )
                 }
 
-                val summaries = market.sectorSummaries().sortedByDescending { it.changePct }
+                val summaries = market.sectorSummaries().filter { it.count > 0 }.sortedByDescending { it.changePct }
                 item(key = "sector_grid") {
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                         val cols = if (maxWidth < 560.dp) 2 else if (maxWidth < 920.dp) 3 else 4

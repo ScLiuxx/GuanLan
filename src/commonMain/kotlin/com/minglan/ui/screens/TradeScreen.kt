@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minglan.model.OrderSide
@@ -120,13 +121,13 @@ fun TradeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("交易下单", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onBackground)
-                                Spacer(Modifier.width(10.dp))
+                                Text("交易下单", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onBackground, maxLines = 1)
+                                Spacer(Modifier.width(8.dp))
                                 TagPill(text = if (appState.settings.tPlusOne) "A股 T+1" else "全市场 T+0", color = MiuixTheme.colorScheme.primary)
                             }
-                            Text("实时撮合引擎 · 模拟佣金万2.5（最低5元）· 卖出印花税0.05%", fontSize = 12.sp, color = MiuixTheme.colorScheme.onBackgroundVariant)
+                            Text("模拟撮合 · 佣金万2.5 · 印花税0.05%", fontSize = 12.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Button(
                             onClick = { appState.pickerMode = PickerMode.SELECT_DETAIL },
@@ -134,7 +135,7 @@ fun TradeScreen(
                             minHeight = 36.dp,
                             insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
-                            Text("搜索标的", fontSize = 12.sp)
+                            Text("搜索标的", fontSize = 12.sp, maxLines = 1)
                         }
                     }
                 }
@@ -247,7 +248,7 @@ fun TradeScreen(
                             tabs = listOf(
                                 "当日委托 ${todayOrders.size}",
                                 "挂单中 ${pendingOrders.size}",
-                                "成交流水 ${tradesList.size}",
+                                "成交记录 ${tradesList.size}",
                                 "全部委托 ${trading.orders.size}",
                             ),
                             selectedTabIndex = recordTab,

@@ -216,7 +216,7 @@ fun IntradayChart(
 
             // Time labels bottom
             val bottomLabels: List<Pair<Float, String>> = if (domainMaxMinute > 300f) {
-                listOf(0.0f to "5日前", 0.25f to "-4日", 0.5f to "-3日", 0.75f to "-2日", 1.0f to "今日")
+                listOf(0.1f to "前4日", 0.3f to "前3日", 0.5f to "前2日", 0.7f to "昨日", 0.9f to "今日")
             } else {
                 listOf(0.0f to "09:30", 0.5f to "11:30/13:00", 1.0f to "15:00")
             }

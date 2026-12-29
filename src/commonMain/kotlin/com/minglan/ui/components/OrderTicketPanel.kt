@@ -325,6 +325,8 @@ fun OrderTicketPanel(
             colors = SliderDefaults.sliderColors(foregroundColor = sideColor),
         )
 
+        Spacer(Modifier.height(8.dp))
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -448,7 +450,7 @@ fun OrderTicketPanel(
             text = "模拟盘撮合 · 限价单挂出后随行情跳动自动成交，可在下方委托列表撤单",
             fontSize = 11.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = 8.dp, bottom = 6.dp),
         )
     }
 }

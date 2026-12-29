@@ -101,7 +101,7 @@ fun GlobalOverlays(
                     .padding(innerPadding)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                    .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 22.dp),
             ) {
                 OrderTicketPanel(
                     appState = appState,

@@ -9,6 +9,8 @@ const candidates = [
   process.env.DIST_DIR,
   path.join(__dirname, 'build/dist/wasmJs/productionExecutable'),
   path.join(__dirname, 'build/dist/wasmJs/developmentExecutable'),
+  path.join(__dirname, 'build/kotlin-webpack/wasmJs/productionExecutable'),
+  path.join(__dirname, 'build/kotlin-webpack/wasmJs/developmentExecutable'),
 ].filter(Boolean);
 
 const root = candidates.find((dir) => fs.existsSync(path.join(dir, 'index.html')));
@@ -84,6 +86,9 @@ function createServer(port) {
     }
   });
 
+  server.on('error', (err) => {
+    console.warn(`[MingLan] 端口 ${port} 暂不可用（${err.code || err.message}），已跳过`);
+  });
   server.listen(port, '0.0.0.0', () => {
     console.log(`[MingLan] 明澜智投 Pro 已启动: http://localhost:${port}  (静态目录: ${path.relative(__dirname, root)})`);
   });
