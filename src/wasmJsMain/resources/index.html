@@ -132,5 +132,25 @@
 </div>
 <div id="composeApp"></div>
 </body>
+<script>
+    (function () {
+      try {
+        var origSetBase = Selection.prototype.setBaseAndExtent;
+        Selection.prototype.setBaseAndExtent = function (a, b, c, d) {
+          try {
+            return origSetBase.call(this, a, b, c, d);
+          } catch (err) {
+            try {
+              var lenA = a ? (a.nodeType === 3 ? a.nodeValue.length : a.childNodes.length) : 0;
+              var lenC = c ? (c.nodeType === 3 ? c.nodeValue.length : c.childNodes.length) : 0;
+              var cb = Math.max(0, Math.min(Number(b) || 0, lenA));
+              var cd = Math.max(0, Math.min(Number(d) || 0, lenC));
+              return origSetBase.call(this, a, cb, c, cd);
+            } catch (ignored) {}
+          }
+        };
+      } catch (ignored) {}
+    })();
+  </script>
 <script defer src="composeApp.js" type="application/javascript"></script>
 </html>

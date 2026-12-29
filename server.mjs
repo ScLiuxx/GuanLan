@@ -13,9 +13,9 @@ const candidates = [
   path.join(__dirname, 'build/kotlin-webpack/wasmJs/developmentExecutable'),
 ].filter(Boolean);
 
-const root = candidates.find((dir) => fs.existsSync(path.join(dir, 'index.html')));
-if (!root) {
-  console.error('[MingLan] 未找到构建产物，请先执行 Gradle 任务 wasmJsBrowserDevelopmentWebpack 或 wasmJsBrowserDistribution。');
+const resolveRoot = () => candidates.find((dir) => fs.existsSync(path.join(dir, 'index.html')));
+if (!resolveRoot()) {
+  console.error('[MingLan] 未找到构建产物，请先执行 npm run build（对应 Gradle 任务 wasmJsBrowserDevelopmentExecutableDistribution）。');
   process.exit(1);
 }
 
@@ -43,6 +43,12 @@ const mimeTypes = {
 function createServer(port) {
   const server = http.createServer((req, res) => {
     try {
+      const root = resolveRoot();
+      if (!root) {
+        res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Build output not found. Run npm run build first.');
+        return;
+      }
       const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
       let pathname = decodeURIComponent(urlObj.pathname);
       if (pathname === '/') pathname = '/index.html';
@@ -68,11 +74,11 @@ function createServer(port) {
       const ext = path.extname(filePath).toLowerCase();
       const type = mimeTypes[ext] || 'application/octet-stream';
       const stat = fs.statSync(filePath);
-      const isHtml = ext === '.html';
+      const noCache = ext === '.html' || ext === '.js' || ext === '.mjs' || ext === '.wasm';
       res.writeHead(200, {
         'Content-Type': type,
         'Content-Length': stat.size,
-        'Cache-Control': isHtml ? 'no-cache, no-store, must-revalidate' : 'public, max-age=3600',
+        'Cache-Control': noCache ? 'no-cache, no-store, must-revalidate' : 'public, max-age=86400',
         'Access-Control-Allow-Origin': '*',
       });
       if (req.method === 'HEAD') {
@@ -90,7 +96,7 @@ function createServer(port) {
     console.warn(`[MingLan] 端口 ${port} 暂不可用（${err.code || err.message}），已跳过`);
   });
   server.listen(port, '0.0.0.0', () => {
-    console.log(`[MingLan] 明澜智投 Pro 已启动: http://localhost:${port}  (静态目录: ${path.relative(__dirname, root)})`);
+    console.log(`[MingLan] 明澜智投 Pro 已启动: http://localhost:${port}  (静态目录: ${path.relative(__dirname, resolveRoot())})`);
   });
 }
 

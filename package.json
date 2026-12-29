@@ -4,7 +4,8 @@
   "private": true,
   "description": "明澜智投 Pro — 基于 Miuix 0.9.5-rc07 的商业级 Compose Multiplatform 模拟炒股终端",
   "scripts": {
-    "build": "JAVA_HOME=${JAVA_HOME_17:-$JAVA_HOME} gradle wasmJsBrowserDevelopmentWebpack",
+    "build": "if [ -d .cache/gradle-home ]; then export GRADLE_USER_HOME=\"$PWD/.cache/gradle-home\"; fi; ./gradlew wasmJsBrowserDevelopmentExecutableDistribution --no-daemon --max-workers=1",
+    "build:prod": "if [ -d .cache/gradle-home ]; then export GRADLE_USER_HOME=\"$PWD/.cache/gradle-home\"; fi; ./gradlew wasmJsBrowserProductionExecutableDistribution --no-daemon --max-workers=1",
     "start": "node server.mjs",
     "dev": "node server.mjs"
   },

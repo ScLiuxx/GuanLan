@@ -83,7 +83,9 @@ fun OrderTicketPanel(
     val bid1 = orderBook.first.firstOrNull()?.price ?: stock.price
     val ask1 = orderBook.second.firstOrNull()?.price ?: stock.price
 
-    val inputPrice = priceText.toDoubleOrNull() ?: stock.price
+    val parsedInput = priceText.toDoubleOrNull()
+    val inputPrice = if (type == OrderType.MARKET) stock.price else (parsedInput ?: 0.0)
+    val stepBasePrice = parsedInput ?: stock.price
     val execRefPrice = if (type == OrderType.MARKET) stock.price else inputPrice.coerceAtLeast(0.0)
     val qty = qtyText.filter { it.isDigit() }.toIntOrNull() ?: 0
 
@@ -102,7 +104,7 @@ fun OrderTicketPanel(
     val warning: String? = when {
         qty <= 0 -> "请输入大于 0 的委托数量"
         side == OrderSide.BUY && qty % stock.lotSize != 0 -> "买入数量须为 ${stock.lotSize} 股的整数倍（当前标的每手 ${stock.lotSize} 股）"
-        type == OrderType.LIMIT && (inputPrice <= 0.0) -> "请输入有效的委托价格"
+        type == OrderType.LIMIT && (inputPrice <= 0.0) -> "请输入有效的委托价格（不能为空）"
         stock.hasPriceLimit && type == OrderType.LIMIT &&
             (inputPrice < stock.limitDown - 0.0005 || inputPrice > stock.limitUp + 0.0005) ->
             "委托价超出今日涨跌停区间：${stock.limitDown.fixed(stock.decimals)} ~ ${stock.limitUp.fixed(stock.decimals)}"
@@ -206,7 +208,7 @@ fun OrderTicketPanel(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = {
-                        val next = ((inputPrice - stock.tickSize).coerceAtLeast(stock.tickSize))
+                        val next = ((stepBasePrice - stock.tickSize).coerceAtLeast(stock.tickSize))
                         priceText = next.fixed(stock.decimals, grouping = false)
                     },
                     minWidth = 42.dp,
@@ -217,7 +219,7 @@ fun OrderTicketPanel(
                 Spacer(Modifier.width(8.dp))
                 TextField(
                     value = priceText,
-                    onValueChange = { v -> priceText = v.filter { it.isDigit() || it == '.' } },
+                    onValueChange = { v -> priceText = v },
                     modifier = Modifier.weight(1f),
                     insideMargin = DpSize(14.dp, 12.dp),
                     cornerRadius = 12.dp,
@@ -228,7 +230,7 @@ fun OrderTicketPanel(
                 Spacer(Modifier.width(8.dp))
                 IconButton(
                     onClick = {
-                        val next = inputPrice + stock.tickSize
+                        val next = stepBasePrice + stock.tickSize
                         priceText = next.fixed(stock.decimals, grouping = false)
                     },
                     minWidth = 42.dp,
@@ -251,7 +253,7 @@ fun OrderTicketPanel(
                     }
                 }
                 quickPrices.forEach { (label, p) ->
-                    val active = kotlin.math.abs(inputPrice - p) < 1e-6
+                    val active = parsedInput != null && kotlin.math.abs(inputPrice - p) < 1e-6
                     FilterChip(
                         label = label,
                         selected = active,
@@ -294,7 +296,7 @@ fun OrderTicketPanel(
             Spacer(Modifier.width(8.dp))
             TextField(
                 value = qtyText,
-                onValueChange = { v -> qtyText = v.filter { it.isDigit() }.take(7) },
+                onValueChange = { v -> qtyText = v },
                 modifier = Modifier.weight(1f),
                 insideMargin = DpSize(14.dp, 12.dp),
                 cornerRadius = 12.dp,

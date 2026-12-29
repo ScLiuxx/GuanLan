@@ -280,7 +280,7 @@ fun StockDetailScreen(
 
             item(key = "sub_tabs") {
                 TabRow(
-                    tabs = listOf("五档盘口", "逐笔成交", "公司简况", "相关资讯"),
+                    tabs = listOf("盘口", "逐笔", "简况", "资讯"),
                     selectedTabIndex = subTab,
                     onTabSelected = { subTab = it },
                 )

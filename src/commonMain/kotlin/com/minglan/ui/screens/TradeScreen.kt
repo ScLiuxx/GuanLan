@@ -246,10 +246,10 @@ fun TradeScreen(
                     Column(modifier = Modifier.widthIn(max = 1280.dp).fillMaxWidth()) {
                         TabRow(
                             tabs = listOf(
-                                "当日委托 ${todayOrders.size}",
-                                "挂单中 ${pendingOrders.size}",
-                                "成交记录 ${tradesList.size}",
-                                "全部委托 ${trading.orders.size}",
+                                "当日委托",
+                                "挂单(${pendingOrders.size})",
+                                "成交(${tradesList.size})",
+                                "全部(${trading.orders.size})",
                             ),
                             selectedTabIndex = recordTab,
                             onTabSelected = { recordTab = it },
