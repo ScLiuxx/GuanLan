@@ -86,6 +86,8 @@ class AppState private constructor(
 
     val snackbarHostState = SnackbarHostState()
     val pendingToasts = mutableStateListOf<String>()
+    var marketRefreshing by mutableStateOf(false)
+        private set
 
     private var ticketSeq = 1L
     private var saveTickCounter = 0
@@ -203,6 +205,42 @@ class AppState private constructor(
         notifyFills(filled)
         saveTickCounter++
         if (saveTickCounter % 20 == 0) save()
+    }
+
+    /**
+     * 下拉刷新：立即向腾讯财经拉取全市场最新报价，并同步当前详情标的的分时 / 五档 / K线。
+     * 本地模拟模式不联网，仅给出提示；刷新期间由 [marketRefreshing] 驱动 Miuix PullToRefresh 指示器。
+     */
+    suspend fun refreshMarketNow() {
+        if (marketRefreshing) return
+        marketRefreshing = true
+        try {
+            if (!settings.useRealData) {
+                notify("当前为本地多因子模拟行情；在设置中开启「真实行情数据」后可下拉联网刷新")
+                return
+            }
+            val mapping = LinkedHashMap<String, String>()
+            for (st in market.stocks.values) mapping[TencentDataSource.quoteCodeOf(st)] = st.code
+            for (iq in market.indices) TencentDataSource.indexTcodes[iq.id]?.let { mapping[it] = iq.id }
+            val quotes = runCatching { TencentDataSource.fetchQuotes(mapping) }.getOrDefault(emptyMap())
+            if (quotes.size >= 5) {
+                TencentDataSource.applyQuotes(market, quotes)
+                market.realConnected = true
+                market.realFetching = false
+                market.realStatusText = "腾讯财经实时行情 · 已连接"
+                val cur = detailCode
+                if (cur != null) {
+                    runCatching { TencentDataSource.syncStockCharts(market, cur) }
+                }
+                notify("已刷新 ${quotes.size} 只标的实时行情")
+            } else {
+                notify("腾讯行情暂不可达，请稍后重试或使用本地模拟行情")
+            }
+        } finally {
+            // 保留最短指示时长，避免网络极快时指示器一闪而过
+            delay(280)
+            marketRefreshing = false
+        }
     }
 
     private fun notifyFills(filled: List<com.minglan.model.OrderRecord>) {

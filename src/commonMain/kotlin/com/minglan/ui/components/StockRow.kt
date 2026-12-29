@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -109,7 +110,9 @@ fun StockRow(
 
             if (showSparkline) {
                 val realPending = appState.settings.useRealData && appState.market.realConnected && !appState.market.realIntradayLoaded.contains(stock.code)
-                val sparkPrices = if (realPending) emptyList() else stock.points.takeLast(45).map { it.price }
+                val sparkPrices = remember(stock.points, realPending) {
+                    if (realPending) emptyList() else stock.points.takeLast(45).map { it.price }
+                }
                 val sparkColor = changeColor(stock.changePct, finance)
                 Sparkline(
                     prices = sparkPrices,

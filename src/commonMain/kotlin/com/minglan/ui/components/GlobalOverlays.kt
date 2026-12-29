@@ -11,24 +11,31 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import com.minglan.model.Market
 import com.minglan.model.OrderSide
 import com.minglan.model.OrderType
+import com.minglan.motion.MingLanMotion
 import com.minglan.state.AppState
 import com.minglan.state.PickerMode
 import com.minglan.state.TicketRequest
@@ -66,11 +74,13 @@ import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.verticalScrollBar
+import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.glass.GlassMotion
+import top.yukonga.miuix.kmp.glass.GlassSearchOverlay
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
@@ -131,19 +141,18 @@ fun GlobalOverlays(
         }
     }
 
-    // 2. 选股 / 自选管理 / 搜索弹窗（放在快速交易之后以层叠于其上）
+    // 2. 选股 / 自选管理弹窗（放在快速交易之后以层叠于其上）；全市场搜索改用 Miuix GlassSearchOverlay
     var lastPickerMode by remember { mutableStateOf<PickerMode?>(null) }
     if (appState.pickerMode != null) lastPickerMode = appState.pickerMode
 
     GlassBottomSheet(
-        show = appState.pickerMode != null,
+        show = appState.pickerMode != null && appState.pickerMode != PickerMode.SELECT_DETAIL,
         onDismissRequest = { appState.pickerMode = null },
         backdrop = backdrop,
         title = when (lastPickerMode) {
             PickerMode.SELECT_FOR_TRADE -> "选择交易标的"
             PickerMode.MANAGE_WATCHLIST -> "管理自选股（点击加星/移除）"
-            PickerMode.SELECT_DETAIL -> "搜索全市场标的"
-            null -> null
+            else -> null
         },
         sheetMaxWidth = 660.dp,
         defaultWindowInsetsPadding = true,
@@ -180,7 +189,7 @@ fun GlobalOverlays(
             modifier = Modifier
                 .padding(innerPadding)
                 .fillMaxWidth()
-                .animateContentSize(animationSpec = GlassMotion.springOf(damping = 0.95f, response = 0.38f)),
+                .animateContentSize(animationSpec = MingLanMotion.SizeStandard),
         ) {
             TextField(
                 state = queryState,
@@ -584,10 +593,10 @@ fun GlobalOverlays(
                 insideMargin = PaddingValues(16.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("明澜智投 Pro v1.3.0 · 模拟交易终端", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface)
+                Text("明澜智投 Pro v1.4.0 · 模拟交易终端", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "UI 与动效基于 Miuix 0.9.5-rc07（Glass 毛玻璃、Squircle 连续圆角、Folme 弹簧物理、miuix-nav 一镜到底、Variable Symbol 动态字重）· Compose Multiplatform（Android / Web Wasm）。\n行情来自腾讯财经公开接口（分时/日K/五档受免费源覆盖范围限制），交易撮合、持仓与资讯快讯为本地模拟，仅用于学习与模拟练习，不构成任何投资建议。",
+                    "UI 与动效基于 Miuix 0.9.5-rc07（Glass 毛玻璃、GlassSearchOverlay 全屏搜索、PullToRefresh 下拉刷新、Badge 徽标、ScrollBar、Squircle 连续圆角、Folme 弹簧物理、miuix-nav 一镜到底、Variable Symbol 动态字重）· Compose Multiplatform（Android / Web Wasm）。\n行情来自腾讯财经公开接口（分时/日K/五档受免费源覆盖范围限制），交易撮合、持仓与资讯快讯为本地模拟，仅用于学习与模拟练习，不构成任何投资建议。",
                     fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     lineHeight = 18.sp,
@@ -723,6 +732,185 @@ fun GlobalOverlays(
                 ) {
                     Text("确认重置", style = MiuixTheme.textStyles.button)
                 }
+            }
+        }
+    }
+
+    // 8. 全屏玻璃搜索（Miuix GlassSearchOverlay，替换原搜索底部弹窗）
+    GlobalSearchOverlay(appState)
+}
+
+@OptIn(ExperimentalScrollBarApi::class)
+@Composable
+private fun GlobalSearchOverlay(appState: AppState) {
+    val market = appState.market
+    val open = appState.pickerMode == PickerMode.SELECT_DETAIL
+    val queryState = remember { TextFieldState("") }
+    var mktFilter by remember { mutableStateOf("全部") }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(open) {
+        if (open) mktFilter = "全部"
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        // 桌面端将搜索胶囊与结果列表收束到 1040dp 居中，移动端保持通栏
+        val sideInset = ((maxWidth - 1040.dp) / 2).coerceAtLeast(0.dp)
+        val contentPad = sideInset + 14.dp
+
+        GlassSearchOverlay(
+            expanded = open,
+            onDismissRequest = {
+                if (appState.pickerMode == PickerMode.SELECT_DETAIL) appState.pickerMode = null
+            },
+            modifier = Modifier.fillMaxSize(),
+            horizontalInsetsModifier = Modifier.padding(horizontal = sideInset),
+            label = "搜索名称 / 代码 / 板块",
+            queryState = queryState,
+        ) { query ->
+            val filtered by remember(query, mktFilter, market.watchlist.size, market.stocks.size) {
+                derivedStateOf {
+                    market.stocks.values.filter { s ->
+                        val matchesQ = query.isBlank() ||
+                            s.name.contains(query, ignoreCase = true) ||
+                            s.code.contains(query, ignoreCase = true) ||
+                            s.sector.contains(query, ignoreCase = true)
+                        val matchesM = when (mktFilter) {
+                            "沪A" -> s.market == com.minglan.model.Market.SH
+                            "深A" -> s.market == com.minglan.model.Market.SZ
+                            "港股" -> s.market == com.minglan.model.Market.HK
+                            "美股" -> s.market == com.minglan.model.Market.US
+                            "自选" -> market.watchlist.contains(s.code)
+                            else -> true
+                        }
+                        matchesQ && matchesM
+                    }.sortedWith(
+                        compareByDescending<com.minglan.model.Stock> { market.watchlist.contains(it.code) }
+                            .thenByDescending { it.totalCapYi },
+                    )
+                }
+            }
+
+            // 顶部留出搜索胶囊（状态栏 + 44dp 输入条 + 上下 4dp 内边距）与少量呼吸间距
+            Spacer(Modifier.height(statusTop + 60.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = contentPad),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf("全部", "沪A", "深A", "港股", "美股", "自选").forEach { label ->
+                    FilterChip(
+                        label = label,
+                        selected = mktFilter == label,
+                        onClick = { mktFilter = label },
+                        fontSize = 12,
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (filtered.isEmpty()) {
+                EmptyState(
+                    symbol = MiuixIcons.Symbol.Search,
+                    title = "未找到匹配的标的",
+                    description = "试试其他名称 / 代码 / 板块关键词，或切换上方市场筛选",
+                    modifier = Modifier.padding(vertical = 24.dp),
+                )
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth().weight(1f).verticalScrollBar(state = listState),
+                    contentPadding = PaddingValues(start = contentPad, end = contentPad, top = 6.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    items(filtered, key = { it.code }) { s ->
+                        SearchResultRow(
+                            appState = appState,
+                            stock = s,
+                            onClick = {
+                                appState.pickerMode = null
+                                appState.openDetail(s.code)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResultRow(
+    appState: AppState,
+    stock: com.minglan.model.Stock,
+    onClick: () -> Unit,
+) {
+    val market = appState.market
+    val finance = LocalFinanceColors.current
+    val watched = market.watchlist.contains(stock.code)
+
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = rememberSquircleShape(RoundedCornerShape(14.dp)),
+        color = Color.Transparent,
+        shadowElevation = 0.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stock.name,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    MarketTag(stock.market.shortLabel, stock.code)
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "${stock.code} · ${stock.sector}",
+                    fontSize = 11.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TabularNums,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    stock.price.fixed(stock.decimals),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = changeColor(stock.changePct, finance),
+                    style = TabularNums,
+                )
+                Text(
+                    formatPct(stock.changePct),
+                    fontSize = 11.sp,
+                    color = changeColor(stock.changePct, finance),
+                    style = TabularNums,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            IconButton(
+                onClick = { appState.toggleWatch(stock.code) },
+                minWidth = 32.dp,
+                minHeight = 32.dp,
+            ) {
+                Symbol(
+                    symbol = if (watched) MiuixIcons.Symbol.FavoritesFill else MiuixIcons.Symbol.Favorites,
+                    contentDescription = if (watched) "移出自选" else "加入自选",
+                    modifier = Modifier.size(19.dp),
+                    tint = if (watched) finance.gold else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
             }
         }
     }

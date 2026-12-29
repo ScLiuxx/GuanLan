@@ -1,17 +1,8 @@
 package com.minglan.ui.components
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,12 +18,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -41,6 +39,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.minglan.motion.LocalPulsePhase
+import com.minglan.motion.MingLanMotion
 import com.minglan.theme.LocalFinanceColors
 import com.minglan.theme.changeColor
 import com.minglan.theme.changeSoftColor
@@ -53,7 +53,6 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.squircle.rememberSquircleShape
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
@@ -94,7 +93,8 @@ fun AppCard(
 val TabularNums: TextStyle = TextStyle(fontFeatureSettings = "tnum")
 
 /**
- * 行情数字滚动过渡文本：涨跌方向感知微位移 + Miuix Folme 弹簧淡入淡出，数字等宽对齐避免跳动。
+ * 行情数字 tick 过渡：涨跌方向感知微位移 + 淡入，使用单一 Text + graphicsLayer 驱动，
+ * 不再为每一行创建 AnimatedContent 子组合与双层文本；动画在绘制阶段完成，不触发额外重组。
  */
 @Composable
 fun AnimatedNumText(
@@ -106,30 +106,39 @@ fun AnimatedNumText(
     fontWeight: FontWeight = FontWeight.Bold,
     textAlign: TextAlign? = null,
 ) {
-    AnimatedContent(
-        targetState = Pair(text, numericValue),
-        modifier = modifier,
-        transitionSpec = {
-            val goingUp = targetState.second >= initialState.second
-            (fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.28f)) +
-                slideInVertically(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.3f), initialOffsetY = { (it * 0.22f).toInt().let { v -> if (goingUp) v else -v } })) togetherWith
-                (fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)) +
-                    slideOutVertically(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.26f), targetOffsetY = { (-it * 0.2f).toInt().let { v -> if (goingUp) v else -v } }))
-        },
-        contentAlignment = if (textAlign == TextAlign.End) Alignment.CenterEnd else Alignment.CenterStart,
-        label = "numTick",
-    ) { (t, _) ->
-        Text(
-            text = t,
-            color = color,
-            fontSize = fontSize,
-            fontWeight = fontWeight,
-            maxLines = 1,
-            softWrap = false,
-            textAlign = textAlign,
-            style = TabularNums,
-        )
+    val progress = remember { Animatable(1f) }
+    val direction = remember { mutableIntStateOf(0) }
+    var lastText by remember { mutableStateOf(text) }
+    var lastValue by remember { mutableDoubleStateOf(numericValue) }
+    LaunchedEffect(text) {
+        if (text != lastText) {
+            direction.intValue = if (numericValue >= lastValue) 1 else -1
+            lastText = text
+            lastValue = numericValue
+            progress.snapTo(0f)
+            progress.animateTo(1f, MingLanMotion.Standard)
+        } else {
+            lastValue = numericValue
+        }
     }
+    Text(
+        text = text,
+        color = color,
+        fontSize = fontSize,
+        fontWeight = fontWeight,
+        maxLines = 1,
+        softWrap = false,
+        textAlign = textAlign,
+        style = TabularNums,
+        modifier = modifier.graphicsLayer {
+            val p = progress.value
+            if (p < 1f) {
+                val d = direction.intValue
+                translationY = (1f - p) * 5.dp.toPx() * d
+                alpha = 0.45f + 0.55f * p
+            }
+        },
+    )
 }
 
 @Composable
@@ -142,8 +151,8 @@ fun ChangePill(
     val finance = LocalFinanceColors.current
     val targetFg = if (solid) Color.White else changeColor(changePct, finance)
     val targetBg = if (solid) changeColor(changePct, finance) else changeSoftColor(changePct, finance)
-    val fg by animateColorAsState(targetFg, animationSpec = GlassMotion.springOf(damping = 1f, response = 0.3f), label = "pillFg")
-    val bg by animateColorAsState(targetBg, animationSpec = GlassMotion.springOf(damping = 1f, response = 0.3f), label = "pillBg")
+    val fg by animateColorAsState(targetFg, animationSpec = MingLanMotion.ColorStandard, label = "pillFg")
+    val bg by animateColorAsState(targetBg, animationSpec = MingLanMotion.ColorStandard, label = "pillBg")
     Box(
         modifier = modifier
             .clip(rememberSquircleShape(RoundedCornerShape(if (compact) 8.dp else 10.dp)))
@@ -171,8 +180,8 @@ fun TagPill(
     backgroundColor: Color = color.copy(alpha = if (LocalFinanceColors.current.isDark) 0.18f else 0.1f),
     fontSize: Int = 10,
 ) {
-    val animFg by animateColorAsState(color, animationSpec = GlassMotion.springOf(damping = 1f, response = 0.32f), label = "tagFg")
-    val animBg by animateColorAsState(backgroundColor, animationSpec = GlassMotion.springOf(damping = 1f, response = 0.32f), label = "tagBg")
+    val animFg by animateColorAsState(color, animationSpec = MingLanMotion.ColorStandard, label = "tagFg")
+    val animBg by animateColorAsState(backgroundColor, animationSpec = MingLanMotion.ColorStandard, label = "tagBg")
     Box(
         modifier = modifier
             .clip(rememberSquircleShape(RoundedCornerShape(6.dp)))
@@ -206,31 +215,20 @@ fun LiveStatusDot(
     color: Color = LocalFinanceColors.current.down.takeIf { active } ?: MiuixTheme.colorScheme.outline,
 ) {
     val activeColor = if (active) LocalFinanceColors.current.down else color
-    val transition = rememberInfiniteTransition(label = "liveDot")
-    val alpha by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = if (active) 0.35f else 0.6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (active) 1100 else 2600),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "liveDotAlpha",
-    )
-    Box(modifier = modifier.size(8.dp), contentAlignment = Alignment.Center) {
+    // 复用全局脉冲相位，仅在绘制阶段读取，避免每个状态点独立持有无限动画并逐帧重组
+    val phase = LocalPulsePhase.current
+    Canvas(modifier = modifier.size(8.dp)) {
+        val center = Offset(size.width / 2f, size.height / 2f)
         if (active) {
-            Box(
-                modifier = Modifier
-                    .size(14.dp)
-                    .clip(rememberSquircleShape(RoundedCornerShape(7.dp)))
-                    .background(activeColor.copy(alpha = (1f - alpha) * 0.35f)),
-            )
+            // 三角波 0..1..0，映射为呼吸透明度（1.0 ↔ 0.35）
+            val raw = phase?.value ?: 0f
+            val wave = if (raw <= 0.5f) raw * 2f else (1f - raw) * 2f
+            val alpha = 1f - wave * 0.65f
+            drawCircle(color = activeColor.copy(alpha = (1f - alpha) * 0.35f), radius = 7.dp.toPx(), center = center)
+            drawCircle(color = activeColor.copy(alpha = alpha), radius = 3.5.dp.toPx(), center = center)
+        } else {
+            drawCircle(color = activeColor.copy(alpha = 0.55f), radius = 3.5.dp.toPx(), center = center)
         }
-        Box(
-            modifier = Modifier
-                .size(7.dp)
-                .clip(rememberSquircleShape(RoundedCornerShape(4.dp)))
-                .background(activeColor.copy(alpha = alpha)),
-        )
     }
 }
 
@@ -259,7 +257,7 @@ fun MetricCell(
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(4.dp))
-        val animatedValueColor by animateColorAsState(valueColor, animationSpec = GlassMotion.springOf(damping = 1f, response = 0.32f), label = "metricColor")
+        val animatedValueColor by animateColorAsState(valueColor, animationSpec = MingLanMotion.ColorStandard, label = "metricColor")
         Text(
             text = value,
             color = animatedValueColor,
@@ -350,8 +348,8 @@ fun FilterChip(
         selected -> Color.White
         else -> MiuixTheme.colorScheme.onSurfaceSecondary
     }
-    val bg by animateColorAsState(targetBg, animationSpec = GlassMotion.springOf(damping = 0.95f, response = 0.3f), label = "chipBg")
-    val fg by animateColorAsState(targetFg, animationSpec = GlassMotion.springOf(damping = 0.95f, response = 0.3f), label = "chipFg")
+    val bg by animateColorAsState(targetBg, animationSpec = MingLanMotion.ColorGentle, label = "chipBg")
+    val fg by animateColorAsState(targetFg, animationSpec = MingLanMotion.ColorGentle, label = "chipFg")
     Button(
         onClick = onClick,
         modifier = modifier,

@@ -1,13 +1,8 @@
 package com.minglan
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -24,19 +19,27 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.minglan.model.OrderStatus
+import com.minglan.motion.MingLanMotion
+import com.minglan.motion.PulseClockProvider
 import com.minglan.nav.AppRoute
 import com.minglan.nav.PredictiveBackGate
 import com.minglan.state.AppState
@@ -52,12 +55,16 @@ import com.minglan.ui.screens.TradeScreen
 import com.minglan.ui.screens.WatchlistScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.basic.SnackbarHost
+import top.yukonga.miuix.kmp.basic.Text
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.time.TimeSource
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.glass.GlassNavigationRail
@@ -162,6 +169,8 @@ fun MingLanApp(textStyles: TextStyles = MiuixTheme.textStyles) {
             }
         }
 
+        // 全局共享脉冲时钟：所有呼吸点 / 图表光晕共用同一个无限动画，消费方仅在绘制阶段读取相位
+        PulseClockProvider {
         Scaffold(
             containerColor = MiuixTheme.colorScheme.background,
             contentWindowInsets = WindowInsets(0),
@@ -210,7 +219,11 @@ fun MingLanApp(textStyles: TextStyles = MiuixTheme.textStyles) {
                                 listOf(
                                     GlassNavigationItem(icon = MiuixIcons.Symbol.DigitalStatistics.toImageVector(480f), label = "行情"),
                                     GlassNavigationItem(icon = MiuixIcons.Symbol.Starred.toImageVector(480f), label = "自选"),
-                                    GlassNavigationItem(icon = MiuixIcons.Symbol.CurrencyConversion.toImageVector(480f), label = "交易"),
+                                    GlassNavigationItem(
+                                        icon = MiuixIcons.Symbol.CurrencyConversion.toImageVector(480f),
+                                        label = "交易",
+                                        badge = { PendingOrderBadge(appState) },
+                                    ),
                                     GlassNavigationItem(icon = MiuixIcons.Symbol.Wallet.toImageVector(480f), label = "资产"),
                                     GlassNavigationItem(icon = MiuixIcons.Symbol.AiSummary.toImageVector(480f), label = "复盘"),
                                 )
@@ -239,13 +252,13 @@ fun MingLanApp(textStyles: TextStyles = MiuixTheme.textStyles) {
                                         val forward = targetState > initialState
                                         val dir = if (forward) 1 else -1
                                         (slideInHorizontally(
-                                            animationSpec = GlassMotion.springOf(damping = 1f, response = 0.32f),
+                                            animationSpec = MingLanMotion.OffsetStandard,
                                             initialOffsetX = { (it * 0.14f * dir).toInt() },
-                                        ) + fadeIn(GlassMotion.springOf(damping = 1f, response = 0.26f))) togetherWith
+                                        ) + fadeIn(MingLanMotion.Standard)) togetherWith
                                             (slideOutHorizontally(
-                                                animationSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
+                                                animationSpec = MingLanMotion.OffsetStandard,
                                                 targetOffsetX = { (-it * 0.12f * dir).toInt() },
-                                            ) + fadeOut(GlassMotion.springOf(damping = 1f, response = 0.18f)))
+                                            ) + fadeOut(MingLanMotion.Snappy))
                                     },
                                     modifier = Modifier.fillMaxSize(),
                                     label = "mainTabSwitch",
@@ -337,6 +350,22 @@ fun MingLanApp(textStyles: TextStyles = MiuixTheme.textStyles) {
                 GlobalOverlays(appState = appState, backdrop = backdrop)
             }
         }
+        }
+    }
+}
+
+/** 导航栏「交易」徽标：显示当前挂单数量，复用 Miuix Badge 组件。 */
+@Composable
+private fun PendingOrderBadge(appState: AppState) {
+    val pending = appState.trading.orders.count { it.status == OrderStatus.PENDING }
+    if (pending > 0) {
+        Badge {
+            Text(
+                text = if (pending > 99) "99+" else pending.toString(),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
 }
 
@@ -348,55 +377,66 @@ private fun AmbientAuroraBackground() {
     val up = finance.up
     val isDark = finance.isDark
 
-    val transition = rememberInfiniteTransition(label = "aurora")
-    val drift1 by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(tween(12000), RepeatMode.Reverse),
-        label = "drift1",
-    )
-    val drift2 by transition.animateFloat(
-        initialValue = 0.2f,
-        targetValue = 0.95f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(tween(15000), RepeatMode.Reverse),
-        label = "drift2",
-    )
+    // 低频环境时钟：12s / 15s 的极慢漂移按 40ms 步进量化（约 25fps），
+    // 大幅降低全屏径向渐变的刷新频率；状态只在绘制阶段读取，不触发任何重组。
+    val drift1 = remember { mutableFloatStateOf(0f) }
+    val drift2 = remember { mutableFloatStateOf(0.2f) }
+    LaunchedEffect(Unit) {
+        val start = TimeSource.Monotonic.markNow()
+        while (true) {
+            delay(40)
+            val t = start.elapsedNow().inWholeMilliseconds / 1000.0
+            drift1.floatValue = (0.5 - 0.5 * cos(t * 2.0 * PI / 12.0)).toFloat()
+            drift2.floatValue = (0.2 + 0.75 * (0.5 - 0.5 * cos(t * 2.0 * PI / 15.0))).toFloat()
+        }
+    }
 
     val alpha1 = if (isDark) 0.22f else 0.14f
     val alpha2 = if (isDark) 0.16f else 0.10f
 
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-        val r1 = (w.coerceAtLeast(h) * 0.55f)
-        drawCircle(
-            brush = Brush.radialGradient(
+    Canvas(
+        onDraw = {},
+        modifier = Modifier.fillMaxSize().drawWithCache {
+            val w = size.width
+            val h = size.height
+            val r1 = w.coerceAtLeast(h) * 0.55f
+            // 预构建径向渐变着色器，逐帧仅平移绘制，避免每帧重新创建 Shader
+            val brush1 = Brush.radialGradient(
                 colors = listOf(primary.copy(alpha = alpha1), Color.Transparent),
-                center = Offset(w * (0.15f + drift1 * 0.25f), h * 0.12f),
+                center = Offset.Zero,
                 radius = r1,
-            ),
-            radius = r1,
-            center = Offset(w * (0.15f + drift1 * 0.25f), h * 0.12f),
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
+            )
+            val brush2 = Brush.radialGradient(
                 colors = listOf(intraday.copy(alpha = alpha2), Color.Transparent),
-                center = Offset(w * (0.88f - drift2 * 0.2f), h * (0.42f + drift1 * 0.15f)),
+                center = Offset.Zero,
                 radius = r1 * 0.85f,
-            ),
-            radius = r1 * 0.85f,
-            center = Offset(w * (0.88f - drift2 * 0.2f), h * (0.42f + drift1 * 0.15f)),
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
+            )
+            val brush3 = Brush.radialGradient(
                 colors = listOf(up.copy(alpha = alpha2 * 0.7f), Color.Transparent),
-                center = Offset(w * (0.45f + drift2 * 0.2f), h * 0.95f),
+                center = Offset.Zero,
                 radius = r1 * 0.7f,
-            ),
-            radius = r1 * 0.7f,
-            center = Offset(w * (0.45f + drift2 * 0.2f), h * 0.95f),
-        )
-    }
+            )
+            onDrawBehind {
+                val d1 = drift1.floatValue
+                val d2 = drift2.floatValue
+                val c1x = w * (0.15f + d1 * 0.25f)
+                val c1y = h * 0.12f
+                translate(c1x, c1y) {
+                    drawCircle(brush = brush1, radius = r1, center = Offset.Zero)
+                }
+                val c2x = w * (0.88f - d2 * 0.2f)
+                val c2y = h * (0.42f + d1 * 0.15f)
+                translate(c2x, c2y) {
+                    drawCircle(brush = brush2, radius = r1 * 0.85f, center = Offset.Zero)
+                }
+                val c3x = w * (0.45f + d2 * 0.2f)
+                val c3y = h * 0.95f
+                translate(c3x, c3y) {
+                    drawCircle(brush = brush3, radius = r1 * 0.7f, center = Offset.Zero)
+                }
+            }
+        },
+    )
 }
 
 /** 关闭当前最上层浮层，返回是否消费了本次 Esc。 */

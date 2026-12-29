@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.minglan.motion.MingLanMotion
 import com.minglan.state.AppState
 import com.minglan.theme.LocalFinanceColors
 import com.minglan.theme.changeColor
@@ -61,13 +64,14 @@ import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.GlassMotion
+import top.yukonga.miuix.kmp.basic.verticalScrollBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.AiSummary
 import top.yukonga.miuix.kmp.icon.symbol.CheckmarkWithCircleBottom
 import top.yukonga.miuix.kmp.icon.symbol.HighRisk
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Notifications
+import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.symbol.Symbol
@@ -120,11 +124,13 @@ fun InsightsScreen(
     }
 }
 
+@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 private fun NewsFeedContent(appState: AppState, contentPadding: PaddingValues) {
     val market = appState.market
     val finance = LocalFinanceColors.current
     var filter by remember { mutableIntStateOf(0) }
+    val listState = rememberLazyListState()
 
     val news = market.newsFeed.filter { n ->
         when (filter) {
@@ -136,7 +142,8 @@ private fun NewsFeedContent(appState: AppState, contentPadding: PaddingValues) {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxWidth(),
+        state = listState,
+        modifier = Modifier.fillMaxWidth().verticalScrollBar(state = listState),
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -226,9 +233,9 @@ private fun NewsFeedContent(appState: AppState, contentPadding: PaddingValues) {
             }
             AppCard(
                 modifier = Modifier.animateItem(
-                    fadeInSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
-                    placementSpec = GlassMotion.springOf(damping = 0.86f, response = 0.38f),
-                    fadeOutSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
+                    fadeInSpec = MingLanMotion.Standard,
+                    placementSpec = MingLanMotion.OffsetPlacement,
+                    fadeOutSpec = MingLanMotion.Snappy,
                 ),
                 // 仅当快讯关联板块时可点击跳转筛选，避免无动作卡片出现按压反馈
                 onClick = item.sector?.let { sec -> { appState.screenerPrefillSector = sec } },
@@ -259,6 +266,7 @@ private fun NewsFeedContent(appState: AppState, contentPadding: PaddingValues) {
     }
 }
 
+@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 private fun ScreenerContent(appState: AppState, contentPadding: PaddingValues) {
     val market = appState.market
@@ -268,6 +276,7 @@ private fun ScreenerContent(appState: AppState, contentPadding: PaddingValues) {
     var maxPe by remember { mutableFloatStateOf(240f) }
     var maxChange by remember { mutableFloatStateOf(20f) }
     var minTurnover by remember { mutableFloatStateOf(0f) }
+    val listState = rememberLazyListState()
 
     LaunchedEffect(appState.screenerPrefillSector) {
         appState.screenerPrefillSector?.let {
@@ -279,17 +288,21 @@ private fun ScreenerContent(appState: AppState, contentPadding: PaddingValues) {
     val sectorOptions = remember { listOf("全部") + market.sectors }
     val selectedSectorIdx = sectorOptions.indexOf(sector).coerceAtLeast(0)
 
-    val results = remember(market.tickCounter, sector, maxPe, maxChange, minTurnover) {
-        market.stocks.values.filter { s ->
-            (sector == "全部" || s.sector == sector) &&
-                (maxPe >= 239f || s.pe in 0.01..maxPe.toDouble()) &&
-                s.changePct <= maxChange.toDouble() &&
-                s.turnoverRate >= minTurnover.toDouble()
-        }.sortedByDescending { it.changePct }
+    // 筛选结果在列表内容作用域读取：行情 tick 只刷新结果条目，滑块与筛选卡片保持稳定
+    val resultsState = remember(market, sector, maxPe, maxChange, minTurnover) {
+        derivedStateOf {
+            market.stocks.values.filter { s ->
+                (sector == "全部" || s.sector == sector) &&
+                    (maxPe >= 239f || s.pe in 0.01..maxPe.toDouble()) &&
+                    s.changePct <= maxChange.toDouble() &&
+                    s.turnoverRate >= minTurnover.toDouble()
+            }.sortedByDescending { it.changePct }
+        }
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxWidth(),
+        state = listState,
+        modifier = Modifier.fillMaxWidth().verticalScrollBar(state = listState),
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -354,6 +367,7 @@ private fun ScreenerContent(appState: AppState, contentPadding: PaddingValues) {
                     )
                     Button(
                         onClick = {
+                            val results = resultsState.value
                             var added = 0
                             results.forEach { s ->
                                 if (!market.watchlist.contains(s.code)) {
@@ -380,6 +394,7 @@ private fun ScreenerContent(appState: AppState, contentPadding: PaddingValues) {
             }
         }
 
+        val results = resultsState.value
         item(key = "result_header") {
             SectionHeader(
                 title = "筛选结果（${results.size}）",
@@ -411,9 +426,9 @@ private fun ScreenerContent(appState: AppState, contentPadding: PaddingValues) {
                     appState = appState,
                     extraInfo = "PE ${if (s.pe == 0.0) "亏损" else s.pe.fixed(1)} · 换手 ${s.turnoverRate.fixed(1)}%",
                     modifier = Modifier.animateItem(
-                        fadeInSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
-                        placementSpec = GlassMotion.springOf(damping = 0.86f, response = 0.38f),
-                        fadeOutSpec = GlassMotion.springOf(damping = 1f, response = 0.22f),
+                        fadeInSpec = MingLanMotion.Standard,
+                        placementSpec = MingLanMotion.OffsetPlacement,
+                        fadeOutSpec = MingLanMotion.Snappy,
                     ),
                 )
             }
@@ -421,11 +436,13 @@ private fun ScreenerContent(appState: AppState, contentPadding: PaddingValues) {
     }
 }
 
+@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 private fun ReviewContent(appState: AppState, contentPadding: PaddingValues) {
     val market = appState.market
     val trading = appState.trading
     val finance = LocalFinanceColors.current
+    val listState = rememberLazyListState()
 
     val equity = trading.totalEquityCny(market)
     val hasSamples = trading.trades.isNotEmpty() || trading.positions.isNotEmpty()
@@ -456,7 +473,7 @@ private fun ReviewContent(appState: AppState, contentPadding: PaddingValues) {
 
     val ringAnim = remember { Animatable(0f) }
     LaunchedEffect(totalScore) {
-        ringAnim.animateTo(totalScore / 100f, GlassMotion.springOf(damping = 0.85f, response = 0.65f))
+        ringAnim.animateTo(totalScore / 100f, MingLanMotion.Gentle)
     }
 
     val suggestions = remember(winRateRaw, plRatioRaw, mdd, maxPosRatio, trading.totalFeesCny, trading.trades.size, appState.settings.tPlusOne) {
@@ -492,7 +509,8 @@ private fun ReviewContent(appState: AppState, contentPadding: PaddingValues) {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxWidth(),
+        state = listState,
+        modifier = Modifier.fillMaxWidth().verticalScrollBar(state = listState),
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -587,9 +605,9 @@ private fun ReviewContent(appState: AppState, contentPadding: PaddingValues) {
                 }
                 AppCard(
                     modifier = Modifier.animateItem(
-                        fadeInSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
-                        placementSpec = GlassMotion.springOf(damping = 0.86f, response = 0.38f),
-                        fadeOutSpec = GlassMotion.springOf(damping = 1f, response = 0.22f),
+                        fadeInSpec = MingLanMotion.Standard,
+                        placementSpec = MingLanMotion.OffsetPlacement,
+                        fadeOutSpec = MingLanMotion.Snappy,
                     ),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -615,7 +633,7 @@ private fun ReviewContent(appState: AppState, contentPadding: PaddingValues) {
 private fun DimensionBar(label: String, value: Float, color: Color) {
     val animated by animateFloatAsState(
         targetValue = value.coerceIn(0f, 1f),
-        animationSpec = GlassMotion.springOf(damping = 0.9f, response = 0.55f),
+        animationSpec = MingLanMotion.Gauge,
         label = "dimensionBar",
     )
     Column {

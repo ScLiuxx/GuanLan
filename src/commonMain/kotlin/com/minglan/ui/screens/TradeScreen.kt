@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +37,7 @@ import com.minglan.model.OrderSide
 import com.minglan.nav.AppRoute
 import com.minglan.model.OrderStatus
 import com.minglan.model.OrderType
+import com.minglan.motion.MingLanMotion
 import com.minglan.state.AppState
 import com.minglan.state.PickerMode
 import com.minglan.theme.LocalFinanceColors
@@ -60,18 +62,20 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.GlassMotion
+import top.yukonga.miuix.kmp.basic.verticalScrollBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.BankCard
 import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.icon.symbol.Hide
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Show
+import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 
+@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 fun TradeScreen(
     appState: AppState,
@@ -101,10 +105,7 @@ fun TradeScreen(
 
     var recordTab by remember { mutableIntStateOf(0) }
     val hideAssets = appState.settings.hideAssets
-    val equity = trading.totalEquityCny(market)
-    val avail = trading.availableCashCny(market)
-    val frozen = trading.frozenBuyCny(market)
-    val mktVal = trading.marketValueCny(market)
+    val listState = rememberLazyListState()
 
     val selectedStock = market.stocks[currentCode] ?: market.stocks.values.first()
 
@@ -117,7 +118,8 @@ fun TradeScreen(
             val isWide = maxWidth >= 940.dp
 
             LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
+                state = listState,
+                modifier = Modifier.fillMaxWidth().verticalScrollBar(state = listState),
                 contentPadding = contentPadding,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -303,8 +305,8 @@ fun TradeScreen(
                                         .widthIn(max = 1280.dp)
                                         .fillMaxWidth()
                                         .animateItem(
-                                            fadeInSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
-                                            fadeOutSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
+                                            fadeInSpec = MingLanMotion.Standard,
+                                            fadeOutSpec = MingLanMotion.Snappy,
                                         ),
                                     insideMargin = PaddingValues(horizontal = 16.dp),
                                 ) {
@@ -404,8 +406,8 @@ fun TradeScreen(
                                         .widthIn(max = 1280.dp)
                                         .fillMaxWidth()
                                         .animateItem(
-                                            fadeInSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
-                                            fadeOutSpec = GlassMotion.springOf(damping = 1f, response = 0.2f),
+                                            fadeInSpec = MingLanMotion.Standard,
+                                            fadeOutSpec = MingLanMotion.Snappy,
                                         ),
                                     insideMargin = PaddingValues(horizontal = 16.dp),
                                 ) {

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minglan.model.Market
 import com.minglan.model.OrderSide
+import com.minglan.motion.MingLanMotion
 import com.minglan.state.AppState
 import com.minglan.theme.LocalFinanceColors
 import com.minglan.theme.changeColor
@@ -76,7 +78,8 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassMotion
+import top.yukonga.miuix.kmp.basic.verticalScrollBar
+import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
@@ -87,6 +90,7 @@ import top.yukonga.miuix.kmp.squircle.rememberSquircleShape
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 fun StockDetailScreen(
     code: String,
@@ -106,6 +110,7 @@ fun StockDetailScreen(
 
     var chartTab by remember(code) { mutableIntStateOf(0) }
     var subTab by remember(code) { mutableIntStateOf(0) }
+    val detailListState = rememberLazyListState()
     var ma5On by remember(code) { mutableStateOf(appState.settings.showCandleMA) }
     var ma10On by remember(code) { mutableStateOf(appState.settings.showCandleMA) }
     var ma20On by remember(code) { mutableStateOf(false) }
@@ -113,7 +118,7 @@ fun StockDetailScreen(
     val watched = market.watchlist.contains(code)
     val starWeight by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (watched) 680f else 330f,
-        animationSpec = GlassMotion.springOf(damping = 0.72f, response = 0.36f),
+        animationSpec = MingLanMotion.Gentle,
         label = "starWeight",
     )
 
@@ -124,7 +129,7 @@ fun StockDetailScreen(
         kotlinx.coroutines.delay(420)
         tickHighlight.value = baseColor
     }
-    val priceColor by animateColorAsState(tickHighlight.value, GlassMotion.springOf(0.92f, 0.36f), label = "priceFlash")
+    val priceColor by animateColorAsState(tickHighlight.value, MingLanMotion.ColorStandard, label = "priceFlash")
     val realActive = appState.settings.useRealData && market.realConnected
 
     Column(
@@ -205,7 +210,8 @@ fun StockDetailScreen(
         }
 
         LazyColumn(
-            modifier = Modifier.widthIn(max = 1080.dp).fillMaxWidth().weight(1f),
+            state = detailListState,
+            modifier = Modifier.widthIn(max = 1080.dp).fillMaxWidth().weight(1f).verticalScrollBar(state = detailListState),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -294,7 +300,7 @@ fun StockDetailScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .animateContentSize(animationSpec = GlassMotion.springOf(damping = 0.95f, response = 0.38f)),
+                            .animateContentSize(animationSpec = MingLanMotion.SizeStandard),
                     ) {
                         key(chartTab) {
                             when (chartTab) {
@@ -378,9 +384,9 @@ fun StockDetailScreen(
                     targetState = subTab,
                     transitionSpec = {
                         val dir = if (targetState > initialState) 1 else -1
-                        (fadeIn(GlassMotion.springOf(1f, 0.28f)) +
-                            slideInHorizontally(GlassMotion.springOf(0.95f, 0.38f), initialOffsetX = { (it * 0.08f * dir).toInt() })) togetherWith
-                            fadeOut(GlassMotion.springOf(1f, 0.2f))
+                        (fadeIn(MingLanMotion.Standard) +
+                            slideInHorizontally(MingLanMotion.OffsetStandard, initialOffsetX = { (it * 0.08f * dir).toInt() })) togetherWith
+                            fadeOut(MingLanMotion.Snappy)
                     },
                     label = "subTabContent",
                 ) { tab ->
@@ -554,8 +560,8 @@ private fun DayRangeIndicator(
     val span = (high - low).takeIf { it > 1e-6 } ?: 1.0
     val posTarget = ((price - low) / span).coerceIn(0.0, 1.0).toFloat()
     val refTarget = ((prevClose - low) / span).coerceIn(0.0, 1.0).toFloat()
-    val pos by animateFloatAsState(posTarget, animationSpec = GlassMotion.springOf(0.85f, 0.46f), label = "dayRangePos")
-    val refPos by animateFloatAsState(refTarget, animationSpec = GlassMotion.springOf(0.85f, 0.46f), label = "dayRangeRef")
+    val pos by animateFloatAsState(posTarget, animationSpec = MingLanMotion.Gauge, label = "dayRangePos")
+    val refPos by animateFloatAsState(refTarget, animationSpec = MingLanMotion.Gauge, label = "dayRangeRef")
     val dotColor = changeColor(price - prevClose, finance)
 
     Column(modifier = Modifier.fillMaxWidth()) {
