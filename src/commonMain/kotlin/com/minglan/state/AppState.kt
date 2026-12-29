@@ -268,7 +268,7 @@ class AppState private constructor(
             if (market.realConnected) {
                 val curDetail = detailCode
                 val detailDue = curDetail != null && (curDetail != lastRealDetailCode || cycle - lastDetailSyncCycle >= 30)
-                if (detailDue && curDetail != null && detailJob?.isActive != true) {
+                if (detailDue && detailJob?.isActive != true) {
                     lastRealDetailCode = curDetail
                     lastDetailSyncCycle = cycle
                     detailJob = launch {
@@ -314,7 +314,7 @@ class AppState private constructor(
     }
 
     fun save() {
-        runCatching {
+        try {
             val bundle = SavedBundle(
                 account = trading.toSnapshot(market),
                 watchlist = market.watchlist.toList(),
@@ -322,6 +322,7 @@ class AppState private constructor(
                 prices = market.stocks.mapValues { it.value.price },
             )
             PlatformBridge.saveLocal(STORAGE_KEY, json.encodeToString(SavedBundle.serializer(), bundle))
+        } catch (_: Exception) {
         }
     }
 

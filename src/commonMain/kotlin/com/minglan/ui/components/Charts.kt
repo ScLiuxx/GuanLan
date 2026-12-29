@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,35 +112,74 @@ fun IntradayChart(
 
     val activePoint = selectedIndex?.let { idx -> points.getOrNull(idx) }
 
+    val currentPoints by rememberUpdatedState(points)
+    val legendPoint = activePoint ?: points.lastOrNull()
+    val legendPct = legendPoint?.let { if (prevClose == 0.0) 0.0 else (it.price - prevClose) / prevClose * 100.0 } ?: 0.0
+
     if (showLegend) {
+        val legendValueColor = changeColor(legendPct, finance)
         Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(24.dp)
+                .padding(bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                LegendDot(color = lineColor, text = "价格")
-                Spacer(Modifier.width(12.dp))
-                LegendDot(color = avgColor, text = "均价")
-            }
-            if (activePoint != null) {
-                val pct = if (prevClose == 0.0) 0.0 else (activePoint.price - prevClose) / prevClose * 100.0
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(lineColor, RoundedCornerShape(4.dp)),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(text = "价格", fontSize = 11.sp, color = labelColor, maxLines = 1)
+            Spacer(Modifier.width(12.dp))
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(avgColor, RoundedCornerShape(4.dp)),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(text = "均价", fontSize = 11.sp, color = labelColor, maxLines = 1)
+
+            Spacer(Modifier.weight(1f))
+
+            if (legendPoint != null) {
                 Text(
-                    text = "${activePoint.label}  ${activePoint.price.fixed(decimals)}  (${formatPct(pct)})",
+                    text = legendPoint.label,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = labelColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = TabularNums,
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = legendPoint.price.fixed(decimals),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = changeColor(pct, finance),
+                    color = legendValueColor,
                     maxLines = 1,
+                    softWrap = false,
+                    style = TabularNums,
                 )
-            } else if (points.isNotEmpty()) {
-                val last = points.last()
-                val pct = if (prevClose == 0.0) 0.0 else (last.price - prevClose) / prevClose * 100.0
+                Spacer(Modifier.width(8.dp))
+                val pillModifier = if (activePoint != null) {
+                    Modifier
+                        .background(legendValueColor.copy(alpha = if (finance.isDark) 0.24f else 0.12f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                } else {
+                    Modifier
+                }
                 Text(
-                    text = "${last.label}  ${last.price.fixed(decimals)}  ${formatPct(pct)}",
+                    text = formatPct(legendPct),
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = changeColor(pct, finance),
+                    fontWeight = FontWeight.SemiBold,
+                    color = legendValueColor,
                     maxLines = 1,
+                    softWrap = false,
+                    style = TabularNums,
+                    modifier = pillModifier,
                 )
             }
         }
@@ -151,23 +191,26 @@ fun IntradayChart(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(if (showLegend) 226.dp else 212.dp)
-                .pointerInput(points, domainMaxMinute) {
+                .pointerInput(domainMaxMinute) {
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent()
                             val plotLeft = 8.dp.toPx()
                             val plotRight = size.width.toFloat() - axisWidthDp.toPx()
+                            val pts = currentPoints
                             when (event.type) {
-                                PointerEventType.Move, PointerEventType.Press -> {
+                                PointerEventType.Enter, PointerEventType.Move, PointerEventType.Press -> {
                                     val pos = event.changes.firstOrNull()?.position
-                                    if (pos != null && pos.x in plotLeft..plotRight && points.isNotEmpty()) {
+                                    if (pos != null && pos.x in plotLeft..plotRight && pts.isNotEmpty()) {
                                         val frac = ((pos.x - plotLeft) / (plotRight - plotLeft).coerceAtLeast(1f)).coerceIn(0f, 1f)
                                         val targetMin = (frac * domainMaxMinute).roundToInt()
-                                        val nearest = points.indices.minByOrNull { abs(points[it].minuteIndex - targetMin) }
+                                        val nearest = pts.indices.minByOrNull { abs(pts[it].minuteIndex - targetMin) }
                                         if (nearest != null) selectedIndex = nearest
+                                    } else {
+                                        selectedIndex = null
                                     }
                                 }
-                                PointerEventType.Exit -> selectedIndex = null
+                                PointerEventType.Exit, PointerEventType.Release -> selectedIndex = null
                             }
                         }
                     }
@@ -344,15 +387,6 @@ fun IntradayChart(
     }
 }
 
-@Composable
-private fun LegendDot(color: Color, text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(modifier = Modifier.size(7.dp).background(color, RoundedCornerShape(4.dp)))
-        Spacer(Modifier.width(4.dp))
-        Text(text = text, fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    }
-}
-
 private fun computeMA(values: List<Double>, period: Int): List<Double> {
     val out = ArrayList<Double>(values.size)
     var sum = 0.0
@@ -394,6 +428,7 @@ fun CandlestickChart(
     val s20 = ma20.drop(startOffset)
 
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
+    val currentShown by rememberUpdatedState(shown)
     val activeIdx = selectedIndex?.coerceIn(0, (shown.size - 1).coerceAtLeast(0))
     val refCandle = activeIdx?.let { shown.getOrNull(it) } ?: shown.lastOrNull()
 
@@ -412,22 +447,24 @@ fun CandlestickChart(
                     color = MiuixTheme.colorScheme.onSurfaceSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    style = TabularNums,
                     modifier = Modifier.weight(1f),
                 )
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val i = (activeIdx ?: shown.lastIndex).coerceIn(0, (s5.size - 1).coerceAtLeast(0))
+                fun maTextColor(c: Color): Color = if (finance.isDark) c else Color(c.red * 0.68f, c.green * 0.68f, c.blue * 0.68f, 1f)
                 if (showMA5 && s5.isNotEmpty()) {
-                    Text("MA5 ${s5[i].fixed(decimals)}", color = finance.ma5, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text("MA5 ${s5[i].fixed(decimals)}", color = maTextColor(finance.ma5), fontSize = 11.sp, fontWeight = FontWeight.Medium, style = TabularNums)
                     Spacer(Modifier.width(10.dp))
                 }
                 if (showMA10 && s10.isNotEmpty()) {
-                    Text("MA10 ${s10[i].fixed(decimals)}", color = finance.ma10, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text("MA10 ${s10[i].fixed(decimals)}", color = maTextColor(finance.ma10), fontSize = 11.sp, fontWeight = FontWeight.Medium, style = TabularNums)
                     Spacer(Modifier.width(10.dp))
                 }
                 if (showMA20 && s20.isNotEmpty()) {
-                    Text("MA20 ${s20[i].fixed(decimals)}", color = finance.ma20, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text("MA20 ${s20[i].fixed(decimals)}", color = maTextColor(finance.ma20), fontSize = 11.sp, fontWeight = FontWeight.Medium, style = TabularNums)
                 }
             }
         }
@@ -438,21 +475,24 @@ fun CandlestickChart(
         modifier = modifier
             .fillMaxWidth()
             .height(248.dp)
-            .pointerInput(shown) {
+            .pointerInput(axisWidthDp) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
                         val left = 6.dp.toPx()
                         val right = size.width.toFloat() - axisWidthDp.toPx()
+                        val list = currentShown
                         when (event.type) {
-                            PointerEventType.Move, PointerEventType.Press -> {
+                            PointerEventType.Enter, PointerEventType.Move, PointerEventType.Press -> {
                                 val pos = event.changes.firstOrNull()?.position
-                                if (pos != null && pos.x in left..right && shown.isNotEmpty()) {
-                                    val idx = (((pos.x - left) / (right - left)) * shown.size).toInt().coerceIn(0, shown.lastIndex)
+                                if (pos != null && pos.x in left..right && list.isNotEmpty()) {
+                                    val idx = (((pos.x - left) / (right - left)) * list.size).toInt().coerceIn(0, list.lastIndex)
                                     selectedIndex = idx
+                                } else {
+                                    selectedIndex = null
                                 }
                             }
-                            PointerEventType.Exit -> selectedIndex = null
+                            PointerEventType.Exit, PointerEventType.Release -> selectedIndex = null
                         }
                     }
                 }
@@ -635,22 +675,37 @@ fun EquityCurveChart(
     val labelStyle = remember(labelColor) { TextStyle(color = labelColor, fontSize = 10.sp) }
 
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
+    val currentPoints by rememberUpdatedState(points)
     val axisWidthDp = 62.dp
 
-    val active = selectedIndex?.let { points.getOrNull(it) }
+    val active = selectedIndex?.let { points.getOrNull(it) } ?: points.lastOrNull()
     if (active != null) {
         val retPct = if (initialCapital == 0.0) 0.0 else (active.equity - initialCapital) / initialCapital * 100.0
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(active.label, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            Text(
-                text = "总资产 ${(active.equity / 10000.0).fixed(2)}万 (${formatPct(retPct)})",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = changeColor(retPct, finance),
-            )
+            Text(active.label, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, style = TabularNums)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("总资产", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "${(active.equity / 10000.0).fixed(2)}万",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = changeColor(retPct, finance),
+                    style = TabularNums,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = formatPct(retPct),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = changeColor(retPct, finance),
+                    style = TabularNums,
+                )
+            }
         }
     }
 
@@ -658,21 +713,24 @@ fun EquityCurveChart(
         modifier = modifier
             .fillMaxWidth()
             .height(heightDp.dp)
-            .pointerInput(points) {
+            .pointerInput(axisWidthDp) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
                         val left = 8.dp.toPx()
                         val right = size.width.toFloat() - axisWidthDp.toPx()
+                        val pts = currentPoints
                         when (event.type) {
-                            PointerEventType.Move, PointerEventType.Press -> {
+                            PointerEventType.Enter, PointerEventType.Move, PointerEventType.Press -> {
                                 val pos = event.changes.firstOrNull()?.position
-                                if (pos != null && pos.x in left..right && points.isNotEmpty()) {
-                                    val idx = (((pos.x - left) / (right - left)) * points.size).toInt().coerceIn(0, points.lastIndex)
+                                if (pos != null && pos.x in left..right && pts.isNotEmpty()) {
+                                    val idx = (((pos.x - left) / (right - left)) * pts.size).toInt().coerceIn(0, pts.lastIndex)
                                     selectedIndex = idx
+                                } else {
+                                    selectedIndex = null
                                 }
                             }
-                            PointerEventType.Exit -> selectedIndex = null
+                            PointerEventType.Exit, PointerEventType.Release -> selectedIndex = null
                         }
                     }
                 }

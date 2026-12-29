@@ -28,8 +28,10 @@ import com.minglan.util.formatSignedNum
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Down
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
+import top.yukonga.miuix.kmp.icon.symbol.Up
 import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -51,12 +53,12 @@ fun StockRow(
     AppCard(
         modifier = modifier.fillMaxWidth().navTransitionSource(
             route = AppRoute.StockDetail(stock.code),
-            cornerRadius = 16.dp,
+            cornerRadius = 18.dp,
             containerColor = MiuixTheme.colorScheme.surfaceContainer,
             sourceKey = stock.code,
         ),
-        cornerRadius = 16.dp,
-        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+        cornerRadius = 18.dp,
+        insideMargin = PaddingValues(horizontal = 15.dp, vertical = 12.dp),
         onClick = onClick ?: { appState.openDetail(stock.code) },
     ) {
         Row(
@@ -100,6 +102,7 @@ fun StockRow(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    style = TabularNums,
                 )
             }
 
@@ -111,36 +114,55 @@ fun StockRow(
                     prices = sparkPrices,
                     color = sparkColor,
                     modifier = Modifier
-                        .width(58.dp)
-                        .height(28.dp)
-                        .padding(horizontal = 4.dp),
+                        .width(56.dp)
+                        .height(26.dp),
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(10.dp))
             }
 
             Column(
                 horizontalAlignment = Alignment.End,
-                modifier = Modifier.width(72.dp),
+                modifier = Modifier.width(66.dp),
             ) {
-                Text(
+                AnimatedNumText(
                     text = stock.price.fixed(stock.decimals),
+                    numericValue = stock.price,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = upDownColor,
-                    maxLines = 1,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Text(
-                    text = formatSignedNum(stock.changeAmount, stock.decimals),
-                    fontSize = 11.sp,
-                    color = upDownColor,
-                    maxLines = 1,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier.padding(top = 2.dp),
+                ) {
+                    if (kotlin.math.abs(stock.changeAmount) > 1e-6) {
+                        Symbol(
+                            symbol = if (stock.changeAmount > 0) MiuixIcons.Symbol.Up else MiuixIcons.Symbol.Down,
+                            contentDescription = null,
+                            modifier = Modifier.size(9.dp),
+                            tint = upDownColor,
+                        )
+                        Spacer(Modifier.width(2.dp))
+                    }
+                    Text(
+                        text = formatSignedNum(stock.changeAmount, stock.decimals),
+                        fontSize = 11.sp,
+                        color = upDownColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.End,
+                        style = TabularNums,
+                    )
+                }
             }
 
             Spacer(Modifier.width(8.dp))
             ChangePill(
                 changePct = stock.changePct,
-                modifier = Modifier.width(72.dp),
+                modifier = Modifier.width(68.dp),
                 compact = true,
             )
         }

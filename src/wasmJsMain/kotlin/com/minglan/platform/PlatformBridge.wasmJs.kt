@@ -77,7 +77,10 @@ private external fun finishLoadingJs()
 
 actual object PlatformBridge {
     actual fun saveLocal(key: String, value: String) {
-        runCatching { localStorage.setItem(key, value) }
+        try {
+            localStorage.setItem(key, value)
+        } catch (_: Throwable) {
+        }
     }
 
     actual fun loadLocal(key: String): String? = runCatching {
@@ -85,17 +88,23 @@ actual object PlatformBridge {
     }.getOrNull()
 
     actual fun downloadTextFile(fileName: String, content: String): String {
-        runCatching { downloadTextJs(fileName, content) }
+        try {
+            downloadTextJs(fileName, content)
+        } catch (_: Throwable) {
+        }
         return "交割单 CSV 已生成，请在浏览器下载记录中查看"
     }
 
     actual fun finishLoadingOverlay() {
-        runCatching { finishLoadingJs() }
+        try {
+            finishLoadingJs()
+        } catch (_: Throwable) {
+        }
     }
 
     @OptIn(ExperimentalWasmJsInterop::class)
     actual suspend fun httpGetString(url: String, gbk: Boolean, timeoutMs: Int): String? = suspendCancellableCoroutine { cont ->
-        runCatching {
+        try {
             httpGetTextBridge(
                 url,
                 gbk,
@@ -103,7 +112,7 @@ actual object PlatformBridge {
                 { ok -> if (cont.isActive) cont.resume(ok) },
                 { _ -> if (cont.isActive) cont.resume(null) },
             )
-        }.onFailure {
+        } catch (_: Throwable) {
             if (cont.isActive) cont.resume(null)
         }
     }

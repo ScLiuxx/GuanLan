@@ -1,6 +1,9 @@
 package com.minglan.ui.components
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,6 +64,7 @@ import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
@@ -138,7 +142,8 @@ fun GlobalOverlays(
         sheetMaxWidth = 660.dp,
         defaultWindowInsetsPadding = true,
     ) { innerPadding ->
-        var query by remember { mutableStateOf("") }
+        val queryState = remember { TextFieldState("") }
+        val query = queryState.text.toString()
         var mktFilter by remember { mutableStateOf("全部") }
 
         val mode = lastPickerMode ?: PickerMode.SELECT_DETAIL
@@ -158,14 +163,15 @@ fun GlobalOverlays(
         Column(
             modifier = Modifier
                 .padding(innerPadding)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .animateContentSize(animationSpec = GlassMotion.springOf(damping = 0.95f, response = 0.38f)),
         ) {
             TextField(
-                value = query,
-                onValueChange = { query = it },
+                state = queryState,
                 modifier = Modifier.fillMaxWidth(),
                 label = "搜索名称 / 代码 / 板块",
-                singleLine = true,
+                useLabelAsPlaceholder = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 cornerRadius = 12.dp,
                 leadingIcon = {
                     Symbol(

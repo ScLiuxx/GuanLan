@@ -1,11 +1,17 @@
 package com.minglan.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,15 +33,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minglan.theme.LocalFinanceColors
 import com.minglan.theme.changeColor
 import com.minglan.theme.changeSoftColor
+import com.minglan.theme.isAppInDarkTheme
 import com.minglan.util.formatPct
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -82,6 +91,47 @@ fun AppCard(
     }
 }
 
+val TabularNums: TextStyle = TextStyle(fontFeatureSettings = "tnum")
+
+/**
+ * 行情数字滚动过渡文本：涨跌方向感知微位移 + Miuix Folme 弹簧淡入淡出，数字等宽对齐避免跳动。
+ */
+@Composable
+fun AnimatedNumText(
+    text: String,
+    numericValue: Double,
+    color: Color,
+    fontSize: TextUnit,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight = FontWeight.Bold,
+    textAlign: TextAlign? = null,
+) {
+    AnimatedContent(
+        targetState = Pair(text, numericValue),
+        modifier = modifier,
+        transitionSpec = {
+            val goingUp = targetState.second >= initialState.second
+            (fadeIn(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.28f)) +
+                slideInVertically(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.3f), initialOffsetY = { (it * 0.22f).toInt().let { v -> if (goingUp) v else -v } })) togetherWith
+                (fadeOut(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.2f)) +
+                    slideOutVertically(animationSpec = GlassMotion.springOf(damping = 1f, response = 0.26f), targetOffsetY = { (-it * 0.2f).toInt().let { v -> if (goingUp) v else -v } }))
+        },
+        contentAlignment = if (textAlign == TextAlign.End) Alignment.CenterEnd else Alignment.CenterStart,
+        label = "numTick",
+    ) { (t, _) ->
+        Text(
+            text = t,
+            color = color,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = textAlign,
+            style = TabularNums,
+        )
+    }
+}
+
 @Composable
 fun ChangePill(
     changePct: Double,
@@ -90,22 +140,25 @@ fun ChangePill(
     solid: Boolean = false,
 ) {
     val finance = LocalFinanceColors.current
-    val fg = changeColor(changePct, finance)
-    val bg = if (solid) fg else changeSoftColor(changePct, finance)
-    val contentColor = if (solid) Color.White else fg
+    val targetFg = if (solid) Color.White else changeColor(changePct, finance)
+    val targetBg = if (solid) changeColor(changePct, finance) else changeSoftColor(changePct, finance)
+    val fg by animateColorAsState(targetFg, animationSpec = GlassMotion.springOf(damping = 1f, response = 0.3f), label = "pillFg")
+    val bg by animateColorAsState(targetBg, animationSpec = GlassMotion.springOf(damping = 1f, response = 0.3f), label = "pillBg")
     Box(
         modifier = modifier
             .clip(rememberSquircleShape(RoundedCornerShape(if (compact) 8.dp else 10.dp)))
             .background(bg)
-            .padding(horizontal = if (compact) 7.dp else 10.dp, vertical = if (compact) 3.dp else 5.dp),
+            .padding(horizontal = if (compact) 5.dp else 10.dp, vertical = if (compact) 3.dp else 5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = formatPct(changePct, decimals = if (compact) 2 else 2),
-            color = contentColor,
+            text = formatPct(changePct, decimals = 2),
+            color = fg,
             fontSize = if (compact) 12.sp else 13.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
+            softWrap = false,
+            style = TabularNums,
         )
     }
 }
@@ -118,14 +171,16 @@ fun TagPill(
     backgroundColor: Color = color.copy(alpha = if (LocalFinanceColors.current.isDark) 0.18f else 0.1f),
     fontSize: Int = 10,
 ) {
+    val animFg by animateColorAsState(color, animationSpec = GlassMotion.springOf(damping = 1f, response = 0.32f), label = "tagFg")
+    val animBg by animateColorAsState(backgroundColor, animationSpec = GlassMotion.springOf(damping = 1f, response = 0.32f), label = "tagBg")
     Box(
         modifier = modifier
-            .clip(rememberSquircleShape(RoundedCornerShape(5.dp)))
-            .background(backgroundColor)
-            .padding(horizontal = 5.dp, vertical = 1.dp),
+            .clip(rememberSquircleShape(RoundedCornerShape(6.dp)))
+            .background(animBg)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = text, color = color, fontSize = fontSize.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(text = text, color = animFg, fontSize = fontSize.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
 
@@ -203,14 +258,16 @@ fun MetricCell(
             maxLines = 1,
         )
         Spacer(Modifier.height(4.dp))
+        val animatedValueColor by animateColorAsState(valueColor, animationSpec = GlassMotion.springOf(damping = 1f, response = 0.32f), label = "metricColor")
         Text(
             text = value,
-            color = valueColor,
+            color = animatedValueColor,
             fontSize = valueSize.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = align,
+            style = TabularNums,
         )
     }
 }
@@ -271,26 +328,48 @@ fun FilterChip(
     modifier: Modifier = Modifier,
     accentColor: Color = MiuixTheme.colorScheme.primary,
     fontSize: Int = 13,
+    soft: Boolean = false,
 ) {
-    val targetBg = if (selected) accentColor else MiuixTheme.colorScheme.surfaceContainerHigh
-    val targetFg = if (selected) Color.White else MiuixTheme.colorScheme.onSurfaceSecondary
-    val bg by animateColorAsState(targetBg, animationSpec = GlassMotion.springOf(damping = 0.92f, response = 0.3f), label = "chipBg")
-    val fg by animateColorAsState(targetFg, animationSpec = GlassMotion.springOf(damping = 0.92f, response = 0.3f), label = "chipFg")
+    val isDark = isAppInDarkTheme()
+    val compactChip = fontSize <= 11
+    // 浅色模式下柔和胶囊文字降低亮度，保证明黄/浅蓝等均线色也有高可读性对比度
+    val readableAccent = if (isDark) {
+        accentColor
+    } else {
+        Color(accentColor.red * 0.66f, accentColor.green * 0.66f, accentColor.blue * 0.66f, 1f)
+    }
+    val targetBg = when {
+        selected && soft -> accentColor.copy(alpha = if (isDark) 0.26f else 0.16f)
+        selected -> accentColor
+        soft -> accentColor.copy(alpha = if (isDark) 0.12f else 0.08f)
+        else -> MiuixTheme.colorScheme.surfaceContainerHigh
+    }
+    val targetFg = when {
+        selected && soft -> readableAccent
+        selected -> Color.White
+        else -> MiuixTheme.colorScheme.onSurfaceSecondary
+    }
+    val bg by animateColorAsState(targetBg, animationSpec = GlassMotion.springOf(damping = 0.95f, response = 0.3f), label = "chipBg")
+    val fg by animateColorAsState(targetFg, animationSpec = GlassMotion.springOf(damping = 0.95f, response = 0.3f), label = "chipFg")
     Button(
         onClick = onClick,
         modifier = modifier,
         cornerRadius = 10.dp,
         minWidth = 0.dp,
-        minHeight = 32.dp,
-        insideMargin = PaddingValues(horizontal = 13.dp, vertical = 6.dp),
+        minHeight = if (compactChip) 28.dp else 32.dp,
+        insideMargin = PaddingValues(
+            horizontal = if (compactChip) 10.dp else 13.dp,
+            vertical = if (compactChip) 4.dp else 6.dp,
+        ),
         colors = ButtonDefaults.buttonColors(color = bg, contentColor = fg),
     ) {
         Text(
             text = label,
             color = fg,
             fontSize = fontSize.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
+            softWrap = false,
         )
     }
 }

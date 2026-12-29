@@ -1,8 +1,10 @@
 package com.minglan.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -48,6 +50,7 @@ import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ArrowRight
 import top.yukonga.miuix.kmp.icon.symbol.Info
@@ -74,12 +77,15 @@ fun OrderTicketPanel(
 
     var side by remember(initialSide, prefillSeq) { mutableStateOf(initialSide) }
     var type by remember(initialType, prefillSeq) { mutableStateOf(initialType) }
-    var priceText by remember(stock.code, initialPrice, prefillSeq) {
-        mutableStateOf((initialPrice ?: stock.price).fixed(stock.decimals, grouping = false))
+    val priceField = remember(stock.code, initialPrice, prefillSeq) {
+        TextFieldState((initialPrice ?: stock.price).fixed(stock.decimals, grouping = false))
     }
-    var qtyText by remember(stock.code) { mutableStateOf(stock.lotSize.toString()) }
+    val qtyField = remember(stock.code) { TextFieldState(stock.lotSize.toString()) }
+    val priceText = priceField.text.toString()
+    val qtyText = qtyField.text.toString()
 
-    val orderBook = market.orderBook(stock)
+    val realBook = if (appState.settings.useRealData && market.realConnected) market.realOrderBook[stock.code] else null
+    val orderBook = if (realBook != null && (realBook.first.isNotEmpty() || realBook.second.isNotEmpty())) realBook else market.orderBook(stock)
     val bid1 = orderBook.first.firstOrNull()?.price ?: stock.price
     val ask1 = orderBook.second.firstOrNull()?.price ?: stock.price
 
@@ -95,7 +101,11 @@ fun OrderTicketPanel(
     val maxAvail = if (side == OrderSide.BUY) maxBuy else sellable
 
     val sideColor = if (side == OrderSide.BUY) finance.up else finance.down
-    val animatedSideColor by animateColorAsState(sideColor, tween(250), label = "sideColor")
+    val animatedSideColor by animateColorAsState(sideColor, GlassMotion.springOf(damping = 1f, response = 0.3f), label = "sideColor")
+    val buyBtnBg by animateColorAsState(if (side == OrderSide.BUY) finance.up else MiuixTheme.colorScheme.secondaryVariant, GlassMotion.springOf(1f, 0.3f), label = "buyBtnBg")
+    val buyBtnFg by animateColorAsState(if (side == OrderSide.BUY) Color.White else MiuixTheme.colorScheme.onSecondaryVariant, GlassMotion.springOf(1f, 0.3f), label = "buyBtnFg")
+    val sellBtnBg by animateColorAsState(if (side == OrderSide.SELL) finance.down else MiuixTheme.colorScheme.secondaryVariant, GlassMotion.springOf(1f, 0.3f), label = "sellBtnBg")
+    val sellBtnFg by animateColorAsState(if (side == OrderSide.SELL) Color.White else MiuixTheme.colorScheme.onSecondaryVariant, GlassMotion.springOf(1f, 0.3f), label = "sellBtnFg")
 
     val amountCny = execRefPrice * qty * stock.fxToCny
     val fee = trading.feeBreakdown(stock, side, execRefPrice, qty)
@@ -126,24 +136,18 @@ fun OrderTicketPanel(
                 modifier = Modifier.weight(1f),
                 minHeight = 44.dp,
                 cornerRadius = 14.dp,
-                colors = ButtonDefaults.buttonColors(
-                    color = if (buySelected) finance.up else MiuixTheme.colorScheme.secondaryVariant,
-                    contentColor = if (buySelected) Color.White else MiuixTheme.colorScheme.onSecondaryVariant,
-                ),
+                colors = ButtonDefaults.buttonColors(color = buyBtnBg, contentColor = buyBtnFg),
             ) {
-                Text("买入", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("买入", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = buyBtnFg)
             }
             Button(
                 onClick = { side = OrderSide.SELL },
                 modifier = Modifier.weight(1f),
                 minHeight = 44.dp,
                 cornerRadius = 14.dp,
-                colors = ButtonDefaults.buttonColors(
-                    color = if (!buySelected) finance.down else MiuixTheme.colorScheme.secondaryVariant,
-                    contentColor = if (!buySelected) Color.White else MiuixTheme.colorScheme.onSecondaryVariant,
-                ),
+                colors = ButtonDefaults.buttonColors(color = sellBtnBg, contentColor = sellBtnFg),
             ) {
-                Text("卖出", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("卖出", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = sellBtnFg)
             }
         }
 
@@ -209,7 +213,7 @@ fun OrderTicketPanel(
                 IconButton(
                     onClick = {
                         val next = ((stepBasePrice - stock.tickSize).coerceAtLeast(stock.tickSize))
-                        priceText = next.fixed(stock.decimals, grouping = false)
+                        priceField.setTextAndPlaceCursorAtEnd(next.fixed(stock.decimals, grouping = false))
                     },
                     minWidth = 42.dp,
                     minHeight = 46.dp,
@@ -218,12 +222,11 @@ fun OrderTicketPanel(
                 }
                 Spacer(Modifier.width(8.dp))
                 TextField(
-                    value = priceText,
-                    onValueChange = { v -> priceText = v },
+                    state = priceField,
                     modifier = Modifier.weight(1f),
                     insideMargin = DpSize(14.dp, 12.dp),
                     cornerRadius = 12.dp,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     label = "委托价 (${stock.currency})",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
@@ -231,7 +234,7 @@ fun OrderTicketPanel(
                 IconButton(
                     onClick = {
                         val next = stepBasePrice + stock.tickSize
-                        priceText = next.fixed(stock.decimals, grouping = false)
+                        priceField.setTextAndPlaceCursorAtEnd(next.fixed(stock.decimals, grouping = false))
                     },
                     minWidth = 42.dp,
                     minHeight = 46.dp,
@@ -257,7 +260,7 @@ fun OrderTicketPanel(
                     FilterChip(
                         label = label,
                         selected = active,
-                        onClick = { priceText = p.fixed(stock.decimals, grouping = false) },
+                        onClick = { priceField.setTextAndPlaceCursorAtEnd(p.fixed(stock.decimals, grouping = false)) },
                         modifier = Modifier.weight(1f),
                         accentColor = animatedSideColor,
                         fontSize = 12,
@@ -286,7 +289,7 @@ fun OrderTicketPanel(
             IconButton(
                 onClick = {
                     val next = ((qty - stock.lotSize).coerceAtLeast(0))
-                    qtyText = next.toString()
+                    qtyField.setTextAndPlaceCursorAtEnd(next.toString())
                 },
                 minWidth = 42.dp,
                 minHeight = 46.dp,
@@ -295,18 +298,17 @@ fun OrderTicketPanel(
             }
             Spacer(Modifier.width(8.dp))
             TextField(
-                value = qtyText,
-                onValueChange = { v -> qtyText = v },
+                state = qtyField,
                 modifier = Modifier.weight(1f),
                 insideMargin = DpSize(14.dp, 12.dp),
                 cornerRadius = 12.dp,
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 label = "数量 (股) · ${stock.lotSize}股/手",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
             Spacer(Modifier.width(8.dp))
             IconButton(
-                onClick = { qtyText = (qty + stock.lotSize).toString() },
+                onClick = { qtyField.setTextAndPlaceCursorAtEnd((qty + stock.lotSize).toString()) },
                 minWidth = 42.dp,
                 minHeight = 46.dp,
             ) {
@@ -321,10 +323,10 @@ fun OrderTicketPanel(
             value = sliderRatio,
             onValueChange = { v ->
                 val raw = (maxAvail * v).toInt()
-                qtyText = ((raw / stock.lotSize) * stock.lotSize).toString()
+                qtyField.setTextAndPlaceCursorAtEnd(((raw / stock.lotSize) * stock.lotSize).toString())
             },
             modifier = Modifier.fillMaxWidth(),
-            colors = SliderDefaults.sliderColors(foregroundColor = sideColor),
+            colors = SliderDefaults.sliderColors(foregroundColor = animatedSideColor),
         )
 
         Spacer(Modifier.height(8.dp))
@@ -340,7 +342,7 @@ fun OrderTicketPanel(
                     FilterChip(
                         label = label,
                         selected = qty == targetQty && qty > 0,
-                        onClick = { qtyText = targetQty.toString() },
+                        onClick = { qtyField.setTextAndPlaceCursorAtEnd(targetQty.toString()) },
                         accentColor = sideColor,
                         fontSize = 12,
                     )

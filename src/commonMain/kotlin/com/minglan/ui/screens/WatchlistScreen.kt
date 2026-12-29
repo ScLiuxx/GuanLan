@@ -41,6 +41,7 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
@@ -126,8 +127,11 @@ fun WatchlistScreen(
                     }
                     if (stocks.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("提示：点击左侧星标可快速移出自选，点击行查看分时与盘口详情", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("星标可移出自选 · 点击行查看详情", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            val orderLabels = listOf("默认顺序", "涨跌幅", "最新价", "成交额")
+                            val orderDesc = if (sortMode == 0) orderLabels[0] else "${orderLabels[sortMode]}·${if (descending) "降序" else "升序"}"
+                            Text(orderDesc, fontSize = 11.sp, color = MiuixTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -136,15 +140,15 @@ fun WatchlistScreen(
             item(key = "sortbar") {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val labels = listOf("默认排序", "涨跌幅", "最新价", "成交额")
+                    val labels = listOf("默认", "涨跌幅", "最新价", "成交额")
                     labels.forEachIndexed { idx, label ->
-                        val suffix = if (sortMode == idx && idx != 0) (if (descending) " ↓" else " ↑") else ""
                         FilterChip(
-                            label = label + suffix,
+                            label = label,
                             selected = sortMode == idx,
+                            fontSize = 12,
                             onClick = {
                                 if (sortMode == idx && idx != 0) descending = !descending else {
                                     sortMode = idx
@@ -154,19 +158,14 @@ fun WatchlistScreen(
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    IconButton(
+                    FilterChip(
+                        label = if (appState.settings.showSparklines) "曲线" else "精简",
+                        selected = appState.settings.showSparklines,
+                        fontSize = 12,
                         onClick = {
                             appState.updateSettings { it.copy(showSparklines = !it.showSparklines) }
                         },
-                        minWidth = 36.dp,
-                        minHeight = 36.dp,
-                    ) {
-                        Text(
-                            text = if (appState.settings.showSparklines) "曲线" else "精简",
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.primary,
-                        )
-                    }
+                    )
                 }
             }
 
@@ -188,6 +187,11 @@ fun WatchlistScreen(
                         stock = stock,
                         appState = appState,
                         showStar = true,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
+                            placementSpec = GlassMotion.springOf(damping = 0.86f, response = 0.38f),
+                            fadeOutSpec = GlassMotion.springOf(damping = 1f, response = 0.22f),
+                        ),
                     )
                 }
             }

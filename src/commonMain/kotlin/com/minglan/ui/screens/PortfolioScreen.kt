@@ -48,6 +48,7 @@ import com.minglan.ui.components.EquityCurveChart
 import com.minglan.ui.components.MarketTag
 import com.minglan.ui.components.MetricCell
 import com.minglan.ui.components.SectionHeader
+import com.minglan.ui.components.TabularNums
 import com.minglan.ui.components.TagPill
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
@@ -188,6 +189,7 @@ fun PortfolioScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                                 maxLines = 1,
+                                style = TabularNums,
                             )
                             Spacer(Modifier.height(8.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -196,6 +198,7 @@ fun PortfolioScreen(
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = Color.White,
+                                    style = TabularNums,
                                 )
                             }
                             Spacer(Modifier.height(4.dp))
@@ -203,6 +206,7 @@ fun PortfolioScreen(
                                 text = "今日盈亏 ${money(todayPnl, plus = true)} (${formatPct(trading.todayPnlPct(market))})",
                                 fontSize = 12.sp,
                                 color = Color.White.copy(alpha = 0.88f),
+                                style = TabularNums,
                             )
 
                             Spacer(Modifier.height(18.dp))
@@ -216,18 +220,35 @@ fun PortfolioScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("持仓市值", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
                                     Spacer(Modifier.height(4.dp))
-                                    Text(money(mktVal), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
+                                    Text(money(mktVal), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, style = TabularNums)
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("可用现金", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
                                     Spacer(Modifier.height(4.dp))
-                                    Text(money(trading.availableCashCny(market)), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
+                                    Text(money(trading.availableCashCny(market)), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, style = TabularNums)
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("挂单冻结", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
                                     Spacer(Modifier.height(4.dp))
-                                    Text(money(trading.frozenBuyCny(market)), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
+                                    Text(money(trading.frozenBuyCny(market)), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, style = TabularNums)
                                 }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            val posRatio by androidx.compose.animation.core.animateFloatAsState(
+                                targetValue = if (equity > 0) (mktVal / equity).coerceIn(0.0, 1.0).toFloat() else 0f,
+                                animationSpec = top.yukonga.miuix.kmp.glass.GlassMotion.springOf(0.9f, 0.5f),
+                                label = "assetAllocBar",
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.16f)),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(posRatio)
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(Color.White.copy(alpha = 0.92f)),
+                                )
                             }
                         }
                     }
@@ -326,7 +347,13 @@ fun PortfolioScreen(
                         val dayPnl = trading.positionDayPnlCny(pos, s)
                         val sellable = trading.sellableShares(pos.code, market, appState.settings.tPlusOne)
                         AppCard(
-                            modifier = Modifier.navTransitionSource(
+                            modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = top.yukonga.miuix.kmp.glass.GlassMotion.springOf(damping = 1f, response = 0.28f),
+                                    placementSpec = top.yukonga.miuix.kmp.glass.GlassMotion.springOf(damping = 0.86f, response = 0.38f),
+                                    fadeOutSpec = top.yukonga.miuix.kmp.glass.GlassMotion.springOf(damping = 1f, response = 0.22f),
+                                )
+                                .navTransitionSource(
                                 route = AppRoute.StockDetail(pos.code),
                                 cornerRadius = 20.dp,
                                 containerColor = MiuixTheme.colorScheme.surfaceContainer,

@@ -8,6 +8,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -218,8 +220,16 @@ fun MingLanApp(textStyles: TextStyles = MiuixTheme.textStyles) {
                                 AnimatedContent(
                                     targetState = appState.currentTab,
                                     transitionSpec = {
-                                        (fadeIn(GlassMotion.springOf(1f, 0.25f)) + scaleIn(initialScale = 0.985f, animationSpec = GlassMotion.springOf(1f, 0.3f))) togetherWith
-                                            (fadeOut(GlassMotion.springOf(1f, 0.18f)))
+                                        val forward = targetState > initialState
+                                        val dir = if (forward) 1 else -1
+                                        (slideInHorizontally(
+                                            animationSpec = GlassMotion.springOf(damping = 1f, response = 0.32f),
+                                            initialOffsetX = { (it * 0.14f * dir).toInt() },
+                                        ) + fadeIn(GlassMotion.springOf(damping = 1f, response = 0.26f))) togetherWith
+                                            (slideOutHorizontally(
+                                                animationSpec = GlassMotion.springOf(damping = 1f, response = 0.28f),
+                                                targetOffsetX = { (-it * 0.12f * dir).toInt() },
+                                            ) + fadeOut(GlassMotion.springOf(damping = 1f, response = 0.18f)))
                                     },
                                     modifier = Modifier.fillMaxSize(),
                                     label = "mainTabSwitch",
