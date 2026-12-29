@@ -1,0 +1,206 @@
+package com.minglan.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.minglan.state.AppState
+import com.minglan.state.PickerMode
+import com.minglan.theme.LocalFinanceColors
+import com.minglan.theme.changeColor
+import com.minglan.util.formatPct
+import com.minglan.ui.components.AppCard
+import com.minglan.ui.components.EmptyState
+import com.minglan.ui.components.FilterChip
+import com.minglan.ui.components.MetricCell
+import com.minglan.ui.components.StockRow
+import com.minglan.ui.components.TagPill
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.Favorites
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.symbol.Symbol
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+fun WatchlistScreen(
+    appState: AppState,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    val market = appState.market
+    val finance = LocalFinanceColors.current
+    var sortMode by remember { mutableIntStateOf(0) }
+    var descending by remember { mutableStateOf(true) }
+
+    val stocks = market.watchlist.mapNotNull { market.stocks[it] }
+    val sorted = remember(stocks.size, market.tickCounter, sortMode, descending) {
+        val list = stocks.toList()
+        when (sortMode) {
+            1 -> if (descending) list.sortedByDescending { it.changePct } else list.sortedBy { it.changePct }
+            2 -> if (descending) list.sortedByDescending { it.price } else list.sortedBy { it.price }
+            3 -> if (descending) list.sortedByDescending { it.amount * it.fxToCny } else list.sortedBy { it.amount * it.fxToCny }
+            else -> list
+        }
+    }
+
+    val avgPct = if (stocks.isEmpty()) 0.0 else stocks.map { it.changePct }.average()
+    val upN = stocks.count { it.changePct > 0.0001 }
+    val downN = stocks.count { it.changePct < -0.0001 }
+    val best = stocks.maxByOrNull { it.changePct }
+    val worst = stocks.minByOrNull { it.changePct }
+
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier.widthIn(max = 1080.dp).fillMaxWidth(),
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("我的自选", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onBackground)
+                        Spacer(Modifier.width(10.dp))
+                        TagPill(text = "${stocks.size} 只", color = MiuixTheme.colorScheme.primary)
+                    }
+                    Button(
+                        onClick = { appState.pickerMode = PickerMode.MANAGE_WATCHLIST },
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        minHeight = 38.dp,
+                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Symbol(
+                            symbol = MiuixIcons.Symbol.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MiuixTheme.colorScheme.onPrimary,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("添加自选", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+
+            item(key = "summary") {
+                AppCard {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        MetricCell("自选平均涨跌", formatPct(avgPct), valueColor = changeColor(avgPct, finance), modifier = Modifier.weight(1.1f))
+                        MetricCell("上涨 / 下跌", "$upN / $downN", modifier = Modifier.weight(0.9f))
+                        MetricCell(
+                            label = "领涨自选",
+                            value = best?.name ?: "--",
+                            valueColor = changeColor(best?.changePct ?: 0.0, finance),
+                            align = androidx.compose.ui.text.style.TextAlign.End,
+                            modifier = Modifier.weight(1.1f),
+                        )
+                    }
+                    if (stocks.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("提示：点击左侧星标可快速移出自选，点击行查看分时与盘口详情", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        }
+                    }
+                }
+            }
+
+            item(key = "sortbar") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val labels = listOf("默认排序", "涨跌幅", "最新价", "成交额")
+                    labels.forEachIndexed { idx, label ->
+                        val suffix = if (sortMode == idx && idx != 0) (if (descending) " ↓" else " ↑") else ""
+                        FilterChip(
+                            label = label + suffix,
+                            selected = sortMode == idx,
+                            onClick = {
+                                if (sortMode == idx && idx != 0) descending = !descending else {
+                                    sortMode = idx
+                                    descending = true
+                                }
+                            },
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = {
+                            appState.updateSettings { it.copy(showSparklines = !it.showSparklines) }
+                        },
+                        minWidth = 36.dp,
+                        minHeight = 36.dp,
+                    ) {
+                        Text(
+                            text = if (appState.settings.showSparklines) "曲线" else "精简",
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+
+            if (sorted.isEmpty()) {
+                item(key = "empty") {
+                    AppCard {
+                        EmptyState(
+                            symbol = MiuixIcons.Symbol.Favorites,
+                            title = "自选列表空空如也",
+                            description = "添加感兴趣的 A股 / 港股 / 美股标的，构建你的专属观察池",
+                            actionLabel = "立即添加自选",
+                            onAction = { appState.pickerMode = PickerMode.MANAGE_WATCHLIST },
+                        )
+                    }
+                }
+            } else {
+                items(sorted, key = { it.code }) { stock ->
+                    StockRow(
+                        stock = stock,
+                        appState = appState,
+                        showStar = true,
+                    )
+                }
+            }
+
+            item(key = "bottom_hint") {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "行情数据由本地多因子随机过程引擎模拟生成，不构成任何投资建议",
+                    fontSize = 11.sp,
+                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}

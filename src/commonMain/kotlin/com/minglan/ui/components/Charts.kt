@@ -1,0 +1,899 @@
+package com.minglan.ui.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.minglan.model.Candle
+import com.minglan.model.EquityPoint
+import com.minglan.model.OrderBookLevel
+import com.minglan.model.PricePoint
+import com.minglan.model.Stock
+import com.minglan.theme.LocalFinanceColors
+import com.minglan.theme.changeColor
+import com.minglan.util.fixed
+import com.minglan.util.formatCompactCn
+import com.minglan.util.formatPct
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import top.yukonga.miuix.kmp.glass.GlassMotion
+import top.yukonga.miuix.kmp.squircle.rememberSquircleShape
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private fun minuteToFraction(minuteIndex: Int, domainMax: Float): Float {
+    return (minuteIndex.toFloat() / domainMax).coerceIn(0f, 1f)
+}
+
+@Composable
+fun IntradayChart(
+    points: List<PricePoint>,
+    prevClose: Double,
+    modifier: Modifier = Modifier,
+    decimals: Int = 2,
+    domainMaxMinute: Float = 241f,
+    showLegend: Boolean = true,
+) {
+    val finance = LocalFinanceColors.current
+    val textMeasurer = rememberTextMeasurer()
+    val labelColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val gridColor = MiuixTheme.colorScheme.dividerLine
+    val dashedPrevColor = MiuixTheme.colorScheme.outline
+    val lineColor = finance.intradayLine
+    val avgColor = finance.gold
+    val labelStyle = remember(labelColor) {
+        TextStyle(color = labelColor, fontSize = 10.sp)
+    }
+    val crosshairColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
+
+    var selectedIndex by remember { mutableStateOf<Int?>(null) }
+    val pulseTransition = rememberInfiniteTransition(label = "pulse")
+    val pulse by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(animation = tween(1500), repeatMode = RepeatMode.Restart),
+        label = "pulseVal",
+    )
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        reveal.animateTo(1f, GlassMotion.springOf(damping = 0.9f, response = 0.55f))
+    }
+
+    val activePoint = selectedIndex?.let { idx -> points.getOrNull(idx) }
+
+    if (showLegend) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LegendDot(color = lineColor, text = "价格")
+                Spacer(Modifier.width(12.dp))
+                LegendDot(color = avgColor, text = "均价")
+            }
+            if (activePoint != null) {
+                val pct = if (prevClose == 0.0) 0.0 else (activePoint.price - prevClose) / prevClose * 100.0
+                Text(
+                    text = "${activePoint.label}  ${activePoint.price.fixed(decimals)}  (${formatPct(pct)})",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = changeColor(pct, finance),
+                    maxLines = 1,
+                )
+            } else if (points.isNotEmpty()) {
+                val last = points.last()
+                val pct = if (prevClose == 0.0) 0.0 else (last.price - prevClose) / prevClose * 100.0
+                Text(
+                    text = "${last.label}  ${last.price.fixed(decimals)}  ${formatPct(pct)}",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = changeColor(pct, finance),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+
+    val axisWidthDp = 56.dp
+    Box(modifier = modifier.fillMaxWidth()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (showLegend) 226.dp else 212.dp)
+                .pointerInput(points, domainMaxMinute) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val plotLeft = 8.dp.toPx()
+                            val plotRight = size.width.toFloat() - axisWidthDp.toPx()
+                            when (event.type) {
+                                PointerEventType.Move, PointerEventType.Press -> {
+                                    val pos = event.changes.firstOrNull()?.position
+                                    if (pos != null && pos.x in plotLeft..plotRight && points.isNotEmpty()) {
+                                        val frac = ((pos.x - plotLeft) / (plotRight - plotLeft).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                        val targetMin = (frac * domainMaxMinute).roundToInt()
+                                        val nearest = points.indices.minByOrNull { abs(points[it].minuteIndex - targetMin) }
+                                        if (nearest != null) selectedIndex = nearest
+                                    }
+                                }
+                                PointerEventType.Exit -> selectedIndex = null
+                            }
+                        }
+                    }
+                },
+        ) {
+            val w = size.width
+            val h = size.height
+            val left = 8.dp.toPx()
+            val right = w - axisWidthDp.toPx()
+            val plotW = (right - left).coerceAtLeast(1f)
+            val top = 10.dp.toPx()
+            val priceBottom = h * 0.70f
+            val volTop = h * 0.77f
+            val volBottom = h - 18.dp.toPx()
+
+            val prices = points.map { it.price }
+            val highs = prices.maxOrNull() ?: prevClose
+            val lows = prices.minOrNull() ?: prevClose
+            val dev = max(abs(highs - prevClose), abs(prevClose - lows)).coerceAtLeast(prevClose * 0.0035)
+            val upper = prevClose + dev * 1.12
+            val lower = prevClose - dev * 1.12
+            val span = (upper - lower).coerceAtLeast(0.0001)
+
+            fun xOf(minute: Int): Float = left + minuteToFraction(minute, domainMaxMinute) * plotW
+            fun yOf(price: Double): Float = (priceBottom - ((price - lower) / span).coerceIn(0.0, 1.0) * (priceBottom - top)).toFloat()
+
+            // Horizontal grid lines & right axis labels
+            val steps = listOf(1.0, 0.5, 0.0, -0.5, -1.0)
+            for (s in steps) {
+                val p = prevClose + dev * 1.12 * s
+                val y = yOf(p)
+                drawLine(
+                    color = if (s == 0.0) dashedPrevColor else gridColor,
+                    start = Offset(left, y),
+                    end = Offset(right, y),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = if (s == 0.0) PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) else null,
+                )
+                val lbl = p.fixed(decimals)
+                val layout = textMeasurer.measure(lbl, labelStyle.copy(color = if (s == 0.0) labelColor else changeColor(p - prevClose, finance)))
+                drawText(layout, topLeft = Offset(right + 6.dp.toPx(), y - layout.size.height / 2f))
+            }
+
+            // Vertical session lines
+            val vTicks = if (domainMaxMinute > 300f) listOf(0f, 0.2f, 0.4f, 0.6f, 0.8f, 1.0f) else listOf(0f, 0.25f, 0.5f, 0.75f, 1.0f)
+            for (v in vTicks) {
+                val x = left + plotW * v
+                drawLine(gridColor, Offset(x, top), Offset(x, volBottom), strokeWidth = 1.dp.toPx())
+            }
+
+            // Time labels bottom
+            val bottomLabels: List<Pair<Float, String>> = if (domainMaxMinute > 300f) {
+                listOf(0.0f to "5日前", 0.25f to "-4日", 0.5f to "-3日", 0.75f to "-2日", 1.0f to "今日")
+            } else {
+                listOf(0.0f to "09:30", 0.5f to "11:30/13:00", 1.0f to "15:00")
+            }
+            bottomLabels.forEach { (frac, txt) ->
+                val layout = textMeasurer.measure(txt, labelStyle)
+                val x = when (frac) {
+                    0f -> left - 2.dp.toPx()
+                    1f -> right - layout.size.width + 4.dp.toPx()
+                    else -> left + plotW * frac - layout.size.width / 2f
+                }
+                drawText(layout, topLeft = Offset(x, h - layout.size.height - 2.dp.toPx()))
+            }
+
+            if (points.isEmpty()) return@Canvas
+
+            val maxVol = points.maxOf { it.volume }.coerceAtLeast(1.0)
+            val barW = (plotW / (domainMaxMinute * 0.55f).coerceAtLeast(20f)).coerceIn(1.5.dp.toPx(), 4.dp.toPx())
+
+            val revealRight = left + plotW * reveal.value
+
+            clipRect(right = revealRight) {
+                // Volume bars
+                for (p in points) {
+                    val x = xOf(p.minuteIndex)
+                    val barH = (p.volume / maxVol * (volBottom - volTop)).toFloat()
+                    val col = if (p.price >= (prevClose)) finance.up else finance.down
+                    drawRect(
+                        color = col.copy(alpha = 0.45f),
+                        topLeft = Offset((x - barW / 2f).coerceAtLeast(left), volBottom - barH),
+                        size = Size(barW, barH),
+                    )
+                }
+
+                // Price & avg paths
+                val pricePath = Path()
+                val avgPath = Path()
+                val fillPath = Path()
+                points.forEachIndexed { i, p ->
+                    val x = xOf(p.minuteIndex)
+                    val y = yOf(p.price)
+                    val ya = yOf(p.avg)
+                    if (i == 0) {
+                        pricePath.moveTo(x, y)
+                        avgPath.moveTo(x, ya)
+                        fillPath.moveTo(x, priceBottom)
+                        fillPath.lineTo(x, y)
+                    } else {
+                        pricePath.lineTo(x, y)
+                        avgPath.lineTo(x, ya)
+                        fillPath.lineTo(x, y)
+                    }
+                }
+                val lastX = xOf(points.last().minuteIndex)
+                fillPath.lineTo(lastX, priceBottom)
+                fillPath.close()
+
+                drawPath(
+                    path = fillPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(lineColor.copy(alpha = 0.22f), lineColor.copy(alpha = 0.01f)),
+                        startY = top,
+                        endY = priceBottom,
+                    ),
+                )
+                drawPath(path = pricePath, color = lineColor, style = Stroke(width = 1.8.dp.toPx()))
+                if (points.size > 2) {
+                    drawPath(
+                        path = avgPath,
+                        color = avgColor,
+                        style = Stroke(width = 1.3.dp.toPx()),
+                    )
+                }
+            }
+
+            // Latest point pulse dot (only when viewing full range)
+            val lastPt = points.last()
+            val lastPtX = xOf(lastPt.minuteIndex)
+            if (reveal.value > 0.95f) {
+                val lastY = yOf(lastPt.price)
+                drawCircle(
+                    color = lineColor.copy(alpha = (1f - pulse) * 0.32f),
+                    radius = (5f + pulse * 10f).dp.toPx() / 1.4f,
+                    center = Offset(lastPtX, lastY),
+                )
+                drawCircle(color = Color.White, radius = 4.dp.toPx(), center = Offset(lastPtX, lastY))
+                drawCircle(color = lineColor, radius = 2.6.dp.toPx(), center = Offset(lastPtX, lastY))
+
+                // Latest price tag on right axis
+                val tagLayout = textMeasurer.measure(
+                    lastPt.price.fixed(decimals),
+                    labelStyle.copy(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                )
+                val tagH = 18.dp.toPx()
+                val tagW = axisWidthDp.toPx() - 4.dp.toPx()
+                val tagY = (lastY - tagH / 2f).coerceIn(top - 4.dp.toPx(), priceBottom - tagH + 4.dp.toPx())
+                drawRoundRect(
+                    color = if (lastPt.price >= prevClose) finance.up else finance.down,
+                    topLeft = Offset(right + 2.dp.toPx(), tagY),
+                    size = Size(tagW, tagH),
+                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                )
+                drawText(
+                    tagLayout,
+                    topLeft = Offset(right + 2.dp.toPx() + (tagW - tagLayout.size.width) / 2f, tagY + (tagH - tagLayout.size.height) / 2f),
+                )
+            }
+
+            // Crosshair
+            val selIdx = selectedIndex
+            if (selIdx != null && selIdx in points.indices) {
+                val sp = points[selIdx]
+                val sx = xOf(sp.minuteIndex)
+                val sy = yOf(sp.price)
+                val dash = PathEffect.dashPathEffect(floatArrayOf(5f, 5f))
+                drawLine(crosshairColor, Offset(sx, top), Offset(sx, volBottom), strokeWidth = 1.dp.toPx(), pathEffect = dash)
+                drawLine(crosshairColor, Offset(left, sy), Offset(right, sy), strokeWidth = 1.dp.toPx(), pathEffect = dash)
+                drawCircle(color = lineColor, radius = 4.5.dp.toPx(), center = Offset(sx, sy))
+                drawCircle(color = Color.White, radius = 2.2.dp.toPx(), center = Offset(sx, sy))
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendDot(color: Color, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(modifier = Modifier.size(7.dp).background(color, RoundedCornerShape(4.dp)))
+        Spacer(Modifier.width(4.dp))
+        Text(text = text, fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    }
+}
+
+private fun computeMA(values: List<Double>, period: Int): List<Double> {
+    val out = ArrayList<Double>(values.size)
+    var sum = 0.0
+    for (i in values.indices) {
+        sum += values[i]
+        if (i >= period) sum -= values[i - period]
+        out.add(if (i + 1 >= period) sum / period else values[i])
+    }
+    return out
+}
+
+@Composable
+fun CandlestickChart(
+    candles: List<Candle>,
+    modifier: Modifier = Modifier,
+    decimals: Int = 2,
+    showMA5: Boolean = true,
+    showMA10: Boolean = true,
+    showMA20: Boolean = true,
+    visibleCount: Int = 60,
+) {
+    val finance = LocalFinanceColors.current
+    val textMeasurer = rememberTextMeasurer()
+    val labelColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val gridColor = MiuixTheme.colorScheme.dividerLine
+    val crosshairColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val labelStyle = remember(labelColor) { TextStyle(color = labelColor, fontSize = 10.sp) }
+
+    val ma5 = remember(candles) { computeMA(candles.map { it.close }, 5) }
+    val ma10 = remember(candles) { computeMA(candles.map { it.close }, 10) }
+    val ma20 = remember(candles) { computeMA(candles.map { it.close }, 20) }
+
+    val shown = remember(candles, visibleCount) {
+        if (candles.size <= visibleCount) candles else candles.takeLast(visibleCount)
+    }
+    val startOffset = candles.size - shown.size
+    val s5 = ma5.drop(startOffset)
+    val s10 = ma10.drop(startOffset)
+    val s20 = ma20.drop(startOffset)
+
+    var selectedIndex by remember { mutableStateOf<Int?>(null) }
+    val activeIdx = selectedIndex?.coerceIn(0, (shown.size - 1).coerceAtLeast(0))
+    val refCandle = activeIdx?.let { shown.getOrNull(it) } ?: shown.lastOrNull()
+
+    val axisWidthDp = 58.dp
+
+    if (refCandle != null) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${refCandle.label}  开${refCandle.open.fixed(decimals)}  高${refCandle.high.fixed(decimals)}  低${refCandle.low.fixed(decimals)}  收${refCandle.close.fixed(decimals)}",
+                    fontSize = 11.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val i = (activeIdx ?: shown.lastIndex).coerceIn(0, (s5.size - 1).coerceAtLeast(0))
+                if (showMA5 && s5.isNotEmpty()) {
+                    Text("MA5 ${s5[i].fixed(decimals)}", color = finance.ma5, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.width(10.dp))
+                }
+                if (showMA10 && s10.isNotEmpty()) {
+                    Text("MA10 ${s10[i].fixed(decimals)}", color = finance.ma10, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.width(10.dp))
+                }
+                if (showMA20 && s20.isNotEmpty()) {
+                    Text("MA20 ${s20[i].fixed(decimals)}", color = finance.ma20, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+    }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(248.dp)
+            .pointerInput(shown) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val left = 6.dp.toPx()
+                        val right = size.width.toFloat() - axisWidthDp.toPx()
+                        when (event.type) {
+                            PointerEventType.Move, PointerEventType.Press -> {
+                                val pos = event.changes.firstOrNull()?.position
+                                if (pos != null && pos.x in left..right && shown.isNotEmpty()) {
+                                    val idx = (((pos.x - left) / (right - left)) * shown.size).toInt().coerceIn(0, shown.lastIndex)
+                                    selectedIndex = idx
+                                }
+                            }
+                            PointerEventType.Exit -> selectedIndex = null
+                        }
+                    }
+                }
+            },
+    ) {
+        if (shown.isEmpty()) return@Canvas
+        val w = size.width
+        val h = size.height
+        val left = 6.dp.toPx()
+        val right = w - axisWidthDp.toPx()
+        val plotW = (right - left).coerceAtLeast(1f)
+        val top = 12.dp.toPx()
+        val priceBottom = h * 0.72f
+        val volTop = h * 0.79f
+        val volBottom = h - 20.dp.toPx()
+
+        val maxPrice = shown.maxOf { it.high }
+        val minPrice = shown.minOf { it.low }
+        val margin = ((maxPrice - minPrice) * 0.06).coerceAtLeast(maxPrice * 0.002)
+        val hi = maxPrice + margin
+        val lo = minPrice - margin
+        val span = (hi - lo).coerceAtLeast(0.0001)
+
+        fun yOf(p: Double): Float = (priceBottom - ((p - lo) / span).coerceIn(0.0, 1.0) * (priceBottom - top)).toFloat()
+        val slot = plotW / shown.size
+        val bodyW = (slot * 0.68f).coerceAtLeast(2.dp.toPx())
+
+        // Grid & price labels
+        for (i in 0..4) {
+            val p = lo + span * (i / 4.0)
+            val y = yOf(p)
+            drawLine(gridColor, Offset(left, y), Offset(right, y), strokeWidth = 1.dp.toPx())
+            val layout = textMeasurer.measure(p.fixed(decimals), labelStyle)
+            drawText(layout, topLeft = Offset(right + 6.dp.toPx(), y - layout.size.height / 2f))
+        }
+
+        val maxVol = shown.maxOf { it.volume }.coerceAtLeast(1.0)
+        for ((i, c) in shown.withIndex()) {
+            val cx = left + slot * (i + 0.5f)
+            val bull = c.close >= c.open
+            val col = if (bull) finance.up else finance.down
+
+            // Volume bar
+            val vh = (c.volume / maxVol * (volBottom - volTop)).toFloat()
+            drawRect(
+                color = col.copy(alpha = 0.55f),
+                topLeft = Offset(cx - bodyW / 2f, volBottom - vh),
+                size = Size(bodyW, vh),
+            )
+
+            // Wick
+            drawLine(col, Offset(cx, yOf(c.high)), Offset(cx, yOf(c.low)), strokeWidth = 1.dp.toPx())
+
+            // Body
+            val yOpen = yOf(c.open)
+            val yClose = yOf(c.close)
+            val bodyTop = min(yOpen, yClose)
+            val bodyH = (abs(yClose - yOpen)).coerceAtLeast(1.dp.toPx())
+            if (bull) {
+                drawRect(
+                    color = col,
+                    topLeft = Offset(cx - bodyW / 2f, bodyTop),
+                    size = Size(bodyW, bodyH),
+                    style = Stroke(width = 1.3.dp.toPx()),
+                )
+            } else {
+                drawRect(
+                    color = col,
+                    topLeft = Offset(cx - bodyW / 2f, bodyTop),
+                    size = Size(bodyW, bodyH),
+                )
+            }
+        }
+
+        fun drawMALine(series: List<Double>, color: Color) {
+            if (series.isEmpty()) return
+            val path = Path()
+            series.forEachIndexed { i, v ->
+                val x = left + slot * (i + 0.5f)
+                val y = yOf(v)
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, color = color, style = Stroke(width = 1.3.dp.toPx()))
+        }
+        if (showMA5) drawMALine(s5, finance.ma5)
+        if (showMA10) drawMALine(s10, finance.ma10)
+        if (showMA20) drawMALine(s20, finance.ma20)
+
+        // Time axis labels
+        val labelIndices = listOf(0, shown.size / 2, shown.lastIndex).distinct()
+        labelIndices.forEach { idx ->
+            val txt = shown[idx].label
+            val layout = textMeasurer.measure(txt, labelStyle)
+            val cx = left + slot * (idx + 0.5f)
+            val tx = (cx - layout.size.width / 2f).coerceIn(0f, w - layout.size.width)
+            drawText(layout, topLeft = Offset(tx, h - layout.size.height - 2.dp.toPx()))
+        }
+
+        if (activeIdx != null && activeIdx in shown.indices) {
+            val c = shown[activeIdx]
+            val cx = left + slot * (activeIdx + 0.5f)
+            val cy = yOf(c.close)
+            val dash = PathEffect.dashPathEffect(floatArrayOf(5f, 5f))
+            drawLine(crosshairColor, Offset(cx, top), Offset(cx, volBottom), strokeWidth = 1.dp.toPx(), pathEffect = dash)
+            drawLine(crosshairColor, Offset(left, cy), Offset(right, cy), strokeWidth = 1.dp.toPx(), pathEffect = dash)
+
+            val tagLayout = textMeasurer.measure(
+                c.close.fixed(decimals),
+                labelStyle.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
+            )
+            val tagH = 18.dp.toPx()
+            val tagW = axisWidthDp.toPx() - 4.dp.toPx()
+            val tagY = (cy - tagH / 2f).coerceIn(top, priceBottom - tagH)
+            drawRoundRect(
+                color = if (c.close >= c.open) finance.up else finance.down,
+                topLeft = Offset(right + 2.dp.toPx(), tagY),
+                size = Size(tagW, tagH),
+                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+            )
+            drawText(
+                tagLayout,
+                topLeft = Offset(right + 2.dp.toPx() + (tagW - tagLayout.size.width) / 2f, tagY + (tagH - tagLayout.size.height) / 2f),
+            )
+        }
+    }
+}
+
+@Composable
+fun Sparkline(
+    prices: List<Double>,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        if (prices.size < 2) return@Canvas
+        val w = size.width
+        val h = size.height
+        val minP = prices.minOrNull() ?: 0.0
+        val maxP = prices.maxOrNull() ?: 1.0
+        val span = (maxP - minP).coerceAtLeast(0.0001)
+        val pad = h * 0.12f
+        val usableH = h - pad * 2
+
+        val path = Path()
+        val fill = Path()
+        prices.forEachIndexed { i, p ->
+            val x = w * i / (prices.lastIndex.toFloat().coerceAtLeast(1f))
+            val y = (h - pad - ((p - minP) / span) * usableH).toFloat()
+            if (i == 0) {
+                path.moveTo(x, y)
+                fill.moveTo(x, h)
+                fill.lineTo(x, y)
+            } else {
+                path.lineTo(x, y)
+                fill.lineTo(x, y)
+            }
+        }
+        fill.lineTo(w, h)
+        fill.close()
+
+        drawPath(fill, brush = Brush.verticalGradient(listOf(color.copy(alpha = 0.26f), Color.Transparent)))
+        drawPath(path, color = color, style = Stroke(width = 1.4.dp.toPx()))
+        val lastY = (h - pad - (((prices.last() - minP) / span) * usableH)).toFloat()
+        drawCircle(color = color, radius = 1.8.dp.toPx(), center = Offset(w - 1.8.dp.toPx(), lastY))
+    }
+}
+
+@Composable
+fun EquityCurveChart(
+    points: List<EquityPoint>,
+    initialCapital: Double,
+    modifier: Modifier = Modifier,
+    heightDp: Int = 190,
+) {
+    val finance = LocalFinanceColors.current
+    val textMeasurer = rememberTextMeasurer()
+    val labelColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val gridColor = MiuixTheme.colorScheme.dividerLine
+    val benchmarkColor = MiuixTheme.colorScheme.outline
+    val labelStyle = remember(labelColor) { TextStyle(color = labelColor, fontSize = 10.sp) }
+
+    var selectedIndex by remember { mutableStateOf<Int?>(null) }
+    val axisWidthDp = 62.dp
+
+    val active = selectedIndex?.let { points.getOrNull(it) }
+    if (active != null) {
+        val retPct = if (initialCapital == 0.0) 0.0 else (active.equity - initialCapital) / initialCapital * 100.0
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(active.label, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text(
+                text = "总资产 ${(active.equity / 10000.0).fixed(2)}万 (${formatPct(retPct)})",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = changeColor(retPct, finance),
+            )
+        }
+    }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(heightDp.dp)
+            .pointerInput(points) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val left = 8.dp.toPx()
+                        val right = size.width.toFloat() - axisWidthDp.toPx()
+                        when (event.type) {
+                            PointerEventType.Move, PointerEventType.Press -> {
+                                val pos = event.changes.firstOrNull()?.position
+                                if (pos != null && pos.x in left..right && points.isNotEmpty()) {
+                                    val idx = (((pos.x - left) / (right - left)) * points.size).toInt().coerceIn(0, points.lastIndex)
+                                    selectedIndex = idx
+                                }
+                            }
+                            PointerEventType.Exit -> selectedIndex = null
+                        }
+                    }
+                }
+            },
+    ) {
+        if (points.size < 2) return@Canvas
+        val w = size.width
+        val h = size.height
+        val left = 8.dp.toPx()
+        val right = w - axisWidthDp.toPx()
+        val plotW = (right - left).coerceAtLeast(1f)
+        val top = 12.dp.toPx()
+        val bottom = h - 24.dp.toPx()
+
+        val allVals = points.map { it.equity } + points.map { it.benchmark } + listOf(initialCapital)
+        val maxV = allVals.maxOrNull() ?: initialCapital
+        val minV = allVals.minOrNull() ?: initialCapital
+        val padVal = ((maxV - minV) * 0.12).coerceAtLeast(initialCapital * 0.003)
+        val hi = maxV + padVal
+        val lo = minV - padVal
+        val span = (hi - lo).coerceAtLeast(1.0)
+
+        fun xOf(i: Int): Float = left + plotW * i / (points.lastIndex.toFloat().coerceAtLeast(1f))
+        fun yOf(v: Double): Float = (bottom - ((v - lo) / span).coerceIn(0.0, 1.0) * (bottom - top)).toFloat()
+
+        for (i in 0..2) {
+            val v = lo + span * (i / 2.0)
+            val y = yOf(v)
+            drawLine(gridColor, Offset(left, y), Offset(right, y), strokeWidth = 1.dp.toPx())
+            val layout = textMeasurer.measure((v / 10000.0).fixed(1) + "万", labelStyle)
+            drawText(layout, topLeft = Offset(right + 4.dp.toPx(), y - layout.size.height / 2f))
+        }
+
+        // Initial capital line
+        drawLine(
+            color = labelColor.copy(alpha = 0.45f),
+            start = Offset(left, yOf(initialCapital)),
+            end = Offset(right, yOf(initialCapital)),
+            strokeWidth = 1.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f)),
+        )
+
+        val equityLine = Path()
+        val equityFill = Path()
+        val benchLine = Path()
+        points.forEachIndexed { i, p ->
+            val x = xOf(i)
+            val y = yOf(p.equity)
+            val yb = yOf(p.benchmark)
+            if (i == 0) {
+                equityLine.moveTo(x, y)
+                equityFill.moveTo(x, bottom)
+                equityFill.lineTo(x, y)
+                benchLine.moveTo(x, yb)
+            } else {
+                equityLine.lineTo(x, y)
+                equityFill.lineTo(x, y)
+                benchLine.lineTo(x, yb)
+            }
+        }
+        equityFill.lineTo(right, bottom)
+        equityFill.close()
+
+        val curveColor = if (points.last().equity >= initialCapital) finance.up else finance.down
+        drawPath(
+            equityFill,
+            brush = Brush.verticalGradient(listOf(curveColor.copy(alpha = 0.28f), curveColor.copy(alpha = 0.01f)), startY = top, endY = bottom),
+        )
+        drawPath(benchLine, color = benchmarkColor, style = Stroke(width = 1.3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))))
+        drawPath(equityLine, color = curveColor, style = Stroke(width = 2.dp.toPx()))
+
+        // Last point
+        drawCircle(curveColor, radius = 3.5.dp.toPx(), center = Offset(right, yOf(points.last().equity)))
+
+        // X labels
+        val xIndices = listOf(0, points.lastIndex / 2, points.lastIndex).distinct()
+        xIndices.forEach { idx ->
+            val layout = textMeasurer.measure(points[idx].label, labelStyle)
+            val tx = (xOf(idx) - layout.size.width / 2f).coerceIn(0f, right - layout.size.width)
+            drawText(layout, topLeft = Offset(tx, h - layout.size.height - 2.dp.toPx()))
+        }
+
+        if (selectedIndex != null && selectedIndex in points.indices) {
+            val p = points[selectedIndex!!]
+            val sx = xOf(selectedIndex!!)
+            val sy = yOf(p.equity)
+            drawLine(labelColor, Offset(sx, top), Offset(sx, bottom), strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f)))
+            drawCircle(Color.White, radius = 5.dp.toPx(), center = Offset(sx, sy))
+            drawCircle(curveColor, radius = 3.dp.toPx(), center = Offset(sx, sy))
+        }
+    }
+}
+
+@Composable
+fun DepthOrderBook(
+    stock: Stock,
+    bids: List<OrderBookLevel>,
+    asks: List<OrderBookLevel>,
+    modifier: Modifier = Modifier,
+    onPriceClick: (Double) -> Unit = {},
+) {
+    val finance = LocalFinanceColors.current
+    val maxVol = (bids + asks).maxOfOrNull { it.volume }?.coerceAtLeast(1) ?: 1
+    val cnNums = listOf("一", "二", "三", "四", "五")
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        // 卖五 -> 卖一
+        asks.take(5).reversed().forEachIndexed { idx, level ->
+            val label = "卖${cnNums.getOrElse(4 - idx) { (5 - idx).toString() }}"
+            val barColor = finance.downSoft
+            OrderBookRow(
+                label = label,
+                level = level,
+                prevClose = stock.prevClose,
+                decimals = stock.decimals,
+                ratio = level.volume.toFloat() / maxVol.toFloat(),
+                barColor = barColor,
+                financeUp = finance.up,
+                financeDown = finance.down,
+                financeFlat = finance.flat,
+                onClick = { onPriceClick(level.price) },
+            )
+        }
+
+        // 最新价中线
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MiuixTheme.colorScheme.surfaceVariant)
+                .padding(vertical = 10.dp, horizontal = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = stock.price.fixed(stock.decimals),
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = changeColor(stock.changePct, finance),
+            )
+            Text(
+                text = "${if (stock.changePct >= 0) "↑" else "↓"} ${formatPct(stock.changePct)}",
+                fontSize = 12.sp,
+                color = changeColor(stock.changePct, finance),
+            )
+        }
+
+        // 买一 -> 买五
+        bids.take(5).forEachIndexed { idx, level ->
+            OrderBookRow(
+                label = "买${cnNums.getOrElse(idx) { (idx + 1).toString() }}",
+                level = level,
+                prevClose = stock.prevClose,
+                decimals = stock.decimals,
+                ratio = level.volume.toFloat() / maxVol.toFloat(),
+                barColor = finance.upSoft,
+                financeUp = finance.up,
+                financeDown = finance.down,
+                financeFlat = finance.flat,
+                onClick = { onPriceClick(level.price) },
+            )
+        }
+
+        Text(
+            text = "点击任意档位价格可带入交易委托价 · 五档盘口为实时模拟挂单深度",
+            fontSize = 11.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun OrderBookRow(
+    label: String,
+    level: OrderBookLevel,
+    prevClose: Double,
+    decimals: Int,
+    ratio: Float,
+    barColor: Color,
+    financeUp: Color,
+    financeDown: Color,
+    financeFlat: Color,
+    onClick: () -> Unit,
+) {
+    val priceColor = when {
+        level.price > prevClose + 1e-6 -> financeUp
+        level.price < prevClose - 1e-6 -> financeDown
+        else -> financeFlat
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxWidth((ratio * 0.72f).coerceIn(0.03f, 0.85f))
+                .height(26.dp)
+                .background(barColor, RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp)),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = label, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceSecondary, modifier = Modifier.width(52.dp))
+            Text(
+                text = level.price.fixed(decimals),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = priceColor,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = formatCompactCn(level.volume.toDouble(), 1),
+                fontSize = 13.sp,
+                color = MiuixTheme.colorScheme.onSurface,
+                modifier = Modifier.width(72.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            )
+        }
+    }
+}
