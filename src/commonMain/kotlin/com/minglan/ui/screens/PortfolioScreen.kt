@@ -1,6 +1,5 @@
 package com.minglan.ui.screens
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +40,7 @@ import com.minglan.model.OrderSide
 import com.minglan.model.OrderType
 import com.minglan.model.Position
 import com.minglan.motion.MingLanMotion
+import com.minglan.motion.rememberRustFloat
 import com.minglan.nav.AppRoute
 import com.minglan.state.AppState
 import com.minglan.theme.LocalFinanceColors
@@ -280,11 +280,7 @@ private fun PortfolioHeroCard(appState: AppState) {
                 }
                 Spacer(Modifier.height(12.dp))
                 val posRatioTarget = if (equity > 0) (mktVal / equity).coerceIn(0.0, 1.0) else 0.0
-                val posRatio by animateFloatAsState(
-                    targetValue = posRatioTarget.toFloat(),
-                    animationSpec = MingLanMotion.Gauge,
-                    label = "assetAllocBar",
-                )
+                val posRatio = rememberRustFloat(posRatioTarget.toFloat(), MingLanMotion.GaugeSpec)
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,

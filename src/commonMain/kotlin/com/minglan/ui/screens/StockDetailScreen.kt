@@ -1,9 +1,7 @@
 package com.minglan.ui.screens
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -49,6 +47,8 @@ import androidx.compose.ui.unit.sp
 import com.minglan.model.Market
 import com.minglan.model.OrderSide
 import com.minglan.motion.MingLanMotion
+import com.minglan.motion.rememberRustColor
+import com.minglan.motion.rememberRustFloat
 import com.minglan.state.AppState
 import com.minglan.theme.LocalFinanceColors
 import com.minglan.theme.changeColor
@@ -116,10 +116,9 @@ fun StockDetailScreen(
     var ma20On by remember(code) { mutableStateOf(false) }
 
     val watched = market.watchlist.contains(code)
-    val starWeight by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (watched) 680f else 330f,
-        animationSpec = MingLanMotion.Gentle,
-        label = "starWeight",
+    val starWeight = rememberRustFloat(
+        if (watched) 680f else 330f,
+        MingLanMotion.GentleSpec,
     )
 
     val baseColor = changeColor(stock.changePct, finance)
@@ -129,7 +128,7 @@ fun StockDetailScreen(
         kotlinx.coroutines.delay(420)
         tickHighlight.value = baseColor
     }
-    val priceColor by animateColorAsState(tickHighlight.value, MingLanMotion.ColorStandard, label = "priceFlash")
+    val priceColor = rememberRustColor(tickHighlight.value, MingLanMotion.ColorStandardSpec)
     val realActive = appState.settings.useRealData && market.realConnected
 
     Column(
@@ -560,8 +559,8 @@ private fun DayRangeIndicator(
     val span = (high - low).takeIf { it > 1e-6 } ?: 1.0
     val posTarget = ((price - low) / span).coerceIn(0.0, 1.0).toFloat()
     val refTarget = ((prevClose - low) / span).coerceIn(0.0, 1.0).toFloat()
-    val pos by animateFloatAsState(posTarget, animationSpec = MingLanMotion.Gauge, label = "dayRangePos")
-    val refPos by animateFloatAsState(refTarget, animationSpec = MingLanMotion.Gauge, label = "dayRangeRef")
+    val pos = rememberRustFloat(posTarget, MingLanMotion.GaugeSpec)
+    val refPos = rememberRustFloat(refTarget, MingLanMotion.GaugeSpec)
     val dotColor = changeColor(price - prevClose, finance)
 
     Column(modifier = Modifier.fillMaxWidth()) {

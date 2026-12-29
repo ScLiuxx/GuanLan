@@ -1,6 +1,5 @@
 package com.minglan.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -53,6 +52,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import com.minglan.motion.MingLanMotion
+import com.minglan.motion.rememberRustColor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ArrowRight
 import top.yukonga.miuix.kmp.icon.symbol.Info
@@ -104,11 +104,11 @@ fun OrderTicketPanel(
     val maxAvail = if (side == OrderSide.BUY) maxBuy else sellable
 
     val sideColor = if (side == OrderSide.BUY) finance.up else finance.down
-    val animatedSideColor by animateColorAsState(sideColor, MingLanMotion.ColorStandard, label = "sideColor")
-    val buyBtnBg by animateColorAsState(if (side == OrderSide.BUY) finance.up else MiuixTheme.colorScheme.secondaryVariant, MingLanMotion.ColorStandard, label = "buyBtnBg")
-    val buyBtnFg by animateColorAsState(if (side == OrderSide.BUY) Color.White else MiuixTheme.colorScheme.onSecondaryVariant, MingLanMotion.ColorStandard, label = "buyBtnFg")
-    val sellBtnBg by animateColorAsState(if (side == OrderSide.SELL) finance.down else MiuixTheme.colorScheme.secondaryVariant, MingLanMotion.ColorStandard, label = "sellBtnBg")
-    val sellBtnFg by animateColorAsState(if (side == OrderSide.SELL) Color.White else MiuixTheme.colorScheme.onSecondaryVariant, MingLanMotion.ColorStandard, label = "sellBtnFg")
+    val animatedSideColor = rememberRustColor(sideColor, MingLanMotion.ColorStandardSpec)
+    val buyBtnBg = rememberRustColor(if (side == OrderSide.BUY) finance.up else MiuixTheme.colorScheme.secondaryVariant, MingLanMotion.ColorStandardSpec)
+    val buyBtnFg = rememberRustColor(if (side == OrderSide.BUY) Color.White else MiuixTheme.colorScheme.onSecondaryVariant, MingLanMotion.ColorStandardSpec)
+    val sellBtnBg = rememberRustColor(if (side == OrderSide.SELL) finance.down else MiuixTheme.colorScheme.secondaryVariant, MingLanMotion.ColorStandardSpec)
+    val sellBtnFg = rememberRustColor(if (side == OrderSide.SELL) Color.White else MiuixTheme.colorScheme.onSecondaryVariant, MingLanMotion.ColorStandardSpec)
 
     val amountCny = checkPrice * qty * stock.fxToCny
     val fee = trading.feeBreakdown(stock, side, checkPrice, qty)

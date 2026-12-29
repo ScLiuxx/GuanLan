@@ -1,0 +1,22 @@
+[package]
+name = "minglan-motion"
+version = "1.0.0"
+edition = "2021"
+description = "MingLan Pro Rust 动画管线：弹簧物理求解、共享时钟、脉冲与极光场效果"
+license = "MIT"
+
+[lib]
+name = "minglan_motion"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+# 仅用于宿主机单元测试（cargo test --features std），产物构建始终为 no_std
+std = []
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

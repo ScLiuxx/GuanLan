@@ -1,7 +1,5 @@
 package com.minglan.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minglan.model.Market
 import com.minglan.motion.MingLanMotion
+import com.minglan.motion.rememberRustColor
+import com.minglan.motion.rememberRustFloat
 import com.minglan.state.AppState
 import com.minglan.state.MainTab
 import com.minglan.state.PickerMode
@@ -410,8 +410,8 @@ private fun MarketBreadthCard(appState: AppState) {
     val downCount = aShareStocks.count { it.changePct < -0.0001 }
     val flatCount = aShareStocks.size - upCount - downCount
     val totalCount = aShareStocks.size.coerceAtLeast(1)
-    val upW by animateFloatAsState(upCount.toFloat() / totalCount, animationSpec = MingLanMotion.Gauge, label = "upW")
-    val downW by animateFloatAsState(downCount.toFloat() / totalCount, animationSpec = MingLanMotion.Gauge, label = "downW")
+    val upW = rememberRustFloat(upCount.toFloat() / totalCount, MingLanMotion.GaugeSpec)
+    val downW = rememberRustFloat(downCount.toFloat() / totalCount, MingLanMotion.GaugeSpec)
     val totalAmount = aShareStocks.sumOf { it.amount }
     val medianPct = remember(aShareStocks, market.tickCounter) {
         val sortedP = aShareStocks.map { it.changePct }.sorted()
@@ -494,10 +494,9 @@ private fun MarketSectorGrid(appState: AppState) {
                     rowItems.forEach { s ->
                         val intensity = (abs(s.changePct) / 3.2).coerceIn(0.12, 0.92).toFloat()
                         val baseCol = if (s.changePct >= 0) finance.up else finance.down
-                        val sectorBg by animateColorAsState(
-                            targetValue = baseCol.copy(alpha = intensity * (if (isDark) 0.55f else 0.46f)),
-                            animationSpec = MingLanMotion.ColorGentle,
-                            label = "sectorHeatBg",
+                        val sectorBg = rememberRustColor(
+                            baseCol.copy(alpha = intensity * (if (isDark) 0.55f else 0.46f)),
+                            MingLanMotion.ColorGentleSpec,
                         )
                         // 浅色模式色块为浅底，统一使用深色文字与加深强调色保证对比度；深色模式高热度切换白字
                         val solidText = isDark && intensity > 0.42f

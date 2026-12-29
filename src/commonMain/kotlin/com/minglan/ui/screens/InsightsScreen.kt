@@ -1,7 +1,5 @@
 package com.minglan.ui.screens
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minglan.motion.MingLanMotion
+import com.minglan.motion.rememberRustFloat
+import com.minglan.motion.rememberRustSpring
 import com.minglan.state.AppState
 import com.minglan.theme.LocalFinanceColors
 import com.minglan.theme.changeColor
@@ -471,9 +471,9 @@ private fun ReviewContent(appState: AppState, contentPadding: PaddingValues) {
         else -> "需强化风控"
     }
 
-    val ringAnim = remember { Animatable(0f) }
+    val ringAnim = rememberRustSpring(0f)
     LaunchedEffect(totalScore) {
-        ringAnim.animateTo(totalScore / 100f, MingLanMotion.Gentle)
+        ringAnim.animateTo(totalScore / 100f, MingLanMotion.GentleSpec)
     }
 
     val suggestions = remember(winRateRaw, plRatioRaw, mdd, maxPosRatio, trading.totalFeesCny, trading.trades.size, appState.settings.tPlusOne) {
@@ -631,11 +631,7 @@ private fun ReviewContent(appState: AppState, contentPadding: PaddingValues) {
 
 @Composable
 private fun DimensionBar(label: String, value: Float, color: Color) {
-    val animated by animateFloatAsState(
-        targetValue = value.coerceIn(0f, 1f),
-        animationSpec = MingLanMotion.Gauge,
-        label = "dimensionBar",
-    )
+    val animated = rememberRustFloat(value.coerceIn(0f, 1f), MingLanMotion.GaugeSpec)
     Column {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceSecondary)

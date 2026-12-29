@@ -1,7 +1,5 @@
 package com.minglan.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -39,8 +37,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.minglan.motion.LocalPulsePhase
+import com.minglan.motion.LocalBreathAlpha
 import com.minglan.motion.MingLanMotion
+import com.minglan.motion.rememberRustColor
+import com.minglan.motion.rememberRustSpring
 import com.minglan.theme.LocalFinanceColors
 import com.minglan.theme.changeColor
 import com.minglan.theme.changeSoftColor
@@ -93,8 +93,9 @@ fun AppCard(
 val TabularNums: TextStyle = TextStyle(fontFeatureSettings = "tnum")
 
 /**
- * 行情数字 tick 过渡：涨跌方向感知微位移 + 淡入，使用单一 Text + graphicsLayer 驱动，
- * 不再为每一行创建 AnimatedContent 子组合与双层文本；动画在绘制阶段完成，不触发额外重组。
+ * 行情数字 tick 过渡：涨跌方向感知微位移 + 淡入，由 Rust 动画管线求解弹簧进度，
+ * 单一 Text + graphicsLayer 驱动，不再为每一行创建 AnimatedContent 子组合与双层文本；
+ * 动画在绘制阶段完成，不触发额外重组。
  */
 @Composable
 fun AnimatedNumText(
@@ -106,7 +107,7 @@ fun AnimatedNumText(
     fontWeight: FontWeight = FontWeight.Bold,
     textAlign: TextAlign? = null,
 ) {
-    val progress = remember { Animatable(1f) }
+    val progress = rememberRustSpring(1f)
     val direction = remember { mutableIntStateOf(0) }
     var lastText by remember { mutableStateOf(text) }
     var lastValue by remember { mutableDoubleStateOf(numericValue) }
@@ -116,7 +117,7 @@ fun AnimatedNumText(
             lastText = text
             lastValue = numericValue
             progress.snapTo(0f)
-            progress.animateTo(1f, MingLanMotion.Standard)
+            progress.animateTo(1f, MingLanMotion.StandardSpec)
         } else {
             lastValue = numericValue
         }
@@ -151,8 +152,8 @@ fun ChangePill(
     val finance = LocalFinanceColors.current
     val targetFg = if (solid) Color.White else changeColor(changePct, finance)
     val targetBg = if (solid) changeColor(changePct, finance) else changeSoftColor(changePct, finance)
-    val fg by animateColorAsState(targetFg, animationSpec = MingLanMotion.ColorStandard, label = "pillFg")
-    val bg by animateColorAsState(targetBg, animationSpec = MingLanMotion.ColorStandard, label = "pillBg")
+    val fg = rememberRustColor(targetFg, MingLanMotion.ColorStandardSpec)
+    val bg = rememberRustColor(targetBg, MingLanMotion.ColorStandardSpec)
     Box(
         modifier = modifier
             .clip(rememberSquircleShape(RoundedCornerShape(if (compact) 8.dp else 10.dp)))
@@ -180,8 +181,8 @@ fun TagPill(
     backgroundColor: Color = color.copy(alpha = if (LocalFinanceColors.current.isDark) 0.18f else 0.1f),
     fontSize: Int = 10,
 ) {
-    val animFg by animateColorAsState(color, animationSpec = MingLanMotion.ColorStandard, label = "tagFg")
-    val animBg by animateColorAsState(backgroundColor, animationSpec = MingLanMotion.ColorStandard, label = "tagBg")
+    val animFg = rememberRustColor(color, MingLanMotion.ColorStandardSpec)
+    val animBg = rememberRustColor(backgroundColor, MingLanMotion.ColorStandardSpec)
     Box(
         modifier = modifier
             .clip(rememberSquircleShape(RoundedCornerShape(6.dp)))
@@ -215,15 +216,12 @@ fun LiveStatusDot(
     color: Color = LocalFinanceColors.current.down.takeIf { active } ?: MiuixTheme.colorScheme.outline,
 ) {
     val activeColor = if (active) LocalFinanceColors.current.down else color
-    // 复用全局脉冲相位，仅在绘制阶段读取，避免每个状态点独立持有无限动画并逐帧重组
-    val phase = LocalPulsePhase.current
+    // 呼吸透明度由 Rust 引擎计算（1.0 ↔ 0.35），仅在绘制阶段读取，避免每个状态点独立持有无限动画并逐帧重组
+    val breath = LocalBreathAlpha.current
     Canvas(modifier = modifier.size(8.dp)) {
         val center = Offset(size.width / 2f, size.height / 2f)
         if (active) {
-            // 三角波 0..1..0，映射为呼吸透明度（1.0 ↔ 0.35）
-            val raw = phase?.value ?: 0f
-            val wave = if (raw <= 0.5f) raw * 2f else (1f - raw) * 2f
-            val alpha = 1f - wave * 0.65f
+            val alpha = breath?.value ?: 1f
             drawCircle(color = activeColor.copy(alpha = (1f - alpha) * 0.35f), radius = 7.dp.toPx(), center = center)
             drawCircle(color = activeColor.copy(alpha = alpha), radius = 3.5.dp.toPx(), center = center)
         } else {
@@ -257,7 +255,7 @@ fun MetricCell(
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(4.dp))
-        val animatedValueColor by animateColorAsState(valueColor, animationSpec = MingLanMotion.ColorStandard, label = "metricColor")
+        val animatedValueColor = rememberRustColor(valueColor, MingLanMotion.ColorStandardSpec)
         Text(
             text = value,
             color = animatedValueColor,
@@ -348,8 +346,8 @@ fun FilterChip(
         selected -> Color.White
         else -> MiuixTheme.colorScheme.onSurfaceSecondary
     }
-    val bg by animateColorAsState(targetBg, animationSpec = MingLanMotion.ColorGentle, label = "chipBg")
-    val fg by animateColorAsState(targetFg, animationSpec = MingLanMotion.ColorGentle, label = "chipFg")
+    val bg = rememberRustColor(targetBg, MingLanMotion.ColorGentleSpec)
+    val fg = rememberRustColor(targetFg, MingLanMotion.ColorGentleSpec)
     Button(
         onClick = onClick,
         modifier = modifier,

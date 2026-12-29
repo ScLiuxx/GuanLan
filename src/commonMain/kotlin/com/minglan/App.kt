@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -38,7 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minglan.model.OrderStatus
+import com.minglan.motion.LocalAuroraFrame
 import com.minglan.motion.MingLanMotion
+import com.minglan.motion.NativeMotion
 import com.minglan.motion.PulseClockProvider
 import com.minglan.nav.AppRoute
 import com.minglan.nav.PredictiveBackGate
@@ -60,9 +61,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.Text
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.time.TimeSource
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
@@ -376,23 +374,11 @@ private fun AmbientAuroraBackground() {
     val intraday = finance.intradayLine
     val up = finance.up
     val isDark = finance.isDark
-
-    // 低频环境时钟：12s / 15s 的极慢漂移按 40ms 步进量化（约 25fps），
-    // 大幅降低全屏径向渐变的刷新频率；状态只在绘制阶段读取，不触发任何重组。
-    val drift1 = remember { mutableFloatStateOf(0f) }
-    val drift2 = remember { mutableFloatStateOf(0.2f) }
-    LaunchedEffect(Unit) {
-        val start = TimeSource.Monotonic.markNow()
-        while (true) {
-            delay(40)
-            val t = start.elapsedNow().inWholeMilliseconds / 1000.0
-            drift1.floatValue = (0.5 - 0.5 * cos(t * 2.0 * PI / 12.0)).toFloat()
-            drift2.floatValue = (0.2 + 0.75 * (0.5 - 0.5 * cos(t * 2.0 * PI / 15.0))).toFloat()
-        }
-    }
-
     val alpha1 = if (isDark) 0.22f else 0.14f
     val alpha2 = if (isDark) 0.16f else 0.10f
+    // 极光场漂移坐标由 Rust 引擎计算（12s / 15s 周期）；环境帧约 25fps 更新，
+    // 仅在绘制阶段读取，不触发任何重组，也避免全屏径向渐变每帧重绘。
+    val auroraFrame = LocalAuroraFrame.current
 
     Canvas(
         onDraw = {},
@@ -417,21 +403,14 @@ private fun AmbientAuroraBackground() {
                 radius = r1 * 0.7f,
             )
             onDrawBehind {
-                val d1 = drift1.floatValue
-                val d2 = drift2.floatValue
-                val c1x = w * (0.15f + d1 * 0.25f)
-                val c1y = h * 0.12f
-                translate(c1x, c1y) {
+                auroraFrame?.value
+                translate(w * NativeMotion.auroraX(0).toFloat(), h * NativeMotion.auroraY(0).toFloat()) {
                     drawCircle(brush = brush1, radius = r1, center = Offset.Zero)
                 }
-                val c2x = w * (0.88f - d2 * 0.2f)
-                val c2y = h * (0.42f + d1 * 0.15f)
-                translate(c2x, c2y) {
+                translate(w * NativeMotion.auroraX(1).toFloat(), h * NativeMotion.auroraY(1).toFloat()) {
                     drawCircle(brush = brush2, radius = r1 * 0.85f, center = Offset.Zero)
                 }
-                val c3x = w * (0.45f + d2 * 0.2f)
-                val c3y = h * 0.95f
-                translate(c3x, c3y) {
+                translate(w * NativeMotion.auroraX(2).toFloat(), h * NativeMotion.auroraY(2).toFloat()) {
                     drawCircle(brush = brush3, radius = r1 * 0.7f, center = Offset.Zero)
                 }
             }

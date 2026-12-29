@@ -7,4 +7,5 @@ node_modules/
 local.properties
 
 .cache/
+target/
 *.apk

@@ -1,6 +1,5 @@
 package com.minglan.ui.components
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,6 +56,7 @@ import com.minglan.model.PricePoint
 import com.minglan.model.Stock
 import com.minglan.motion.LocalPulsePhase
 import com.minglan.motion.MingLanMotion
+import com.minglan.motion.rememberRustSpring
 import com.minglan.theme.LocalFinanceColors
 import com.minglan.theme.changeColor
 import com.minglan.util.fixed
@@ -99,11 +99,11 @@ fun IntradayChart(
     val crosshairColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
 
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
-    val reveal = remember { Animatable(0f) }
+    val reveal = rememberRustSpring(0f)
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        reveal.animateTo(1f, MingLanMotion.Gentle)
-        revealed = true
+        reveal.onRest { revealed = true }
+        reveal.animateTo(1f, MingLanMotion.GentleSpec)
     }
 
     val activePoint = selectedIndex?.let { idx -> points.getOrNull(idx) }
@@ -503,10 +503,10 @@ fun CandlestickChart(
     val activeIdx = selectedIndex?.coerceIn(0, (shown.size - 1).coerceAtLeast(0))
     val refCandle = activeIdx?.let { shown.getOrNull(it) } ?: shown.lastOrNull()
 
-    // 切换日K/周K 时从左到右弹簧展开，与分时图揭示动效保持一致的 Miuix 物理节奏
-    val reveal = remember { Animatable(0f) }
+    // 切换日K/周K 时从左到右弹簧展开，由 Rust 动画管线求解，与分时图揭示动效保持一致的 Miuix 物理节奏
+    val reveal = rememberRustSpring(0f)
     LaunchedEffect(Unit) {
-        reveal.animateTo(1f, MingLanMotion.Gentle)
+        reveal.animateTo(1f, MingLanMotion.GentleSpec)
     }
 
     val axisWidthDp = 58.dp
@@ -824,12 +824,12 @@ fun EquityCurveChart(
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
     val currentPoints by rememberUpdatedState(points)
     val axisWidthDp = 62.dp
-    val reveal = remember { Animatable(0f) }
+    val reveal = rememberRustSpring(0f)
     LaunchedEffect(Unit) {
         if (points.size < 2) {
             reveal.snapTo(1f)
         } else {
-            reveal.animateTo(1f, MingLanMotion.Gentle)
+            reveal.animateTo(1f, MingLanMotion.GentleSpec)
         }
     }
 
