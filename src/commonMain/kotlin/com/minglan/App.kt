@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.minglan.nav.AppRoute
+import com.minglan.nav.PredictiveBackGate
 import com.minglan.state.AppState
 import com.minglan.state.MainTab
 import com.minglan.theme.LocalFinanceColors
@@ -64,6 +65,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Wallet
 import top.yukonga.miuix.kmp.nav.core.NavCornerClipMode
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
+import top.yukonga.miuix.kmp.nav.core.NavEntryBuilder
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
 import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
@@ -161,24 +163,18 @@ fun MingLanApp(textStyles: TextStyles = MiuixTheme.textStyles) {
                 }
 
                 // 2. 官方一镜到底导航宿主：源卡片与详情页处于同一 NavDisplay 内，支持原位展开/收回、侧滑与预测性返回
-                NavDisplay(
-                    backStack = backStack,
-                    modifier = Modifier.fillMaxSize(),
-                    onBack = { backStack.removeLastOrNull() },
-                    transition = NavTransitions.expansion(
-                        containerColor = MiuixTheme.colorScheme.background,
-                        cornerRadius = 28.dp,
-                    ),
-                    effects = NavDisplayEffects(
-                        enableCornerClip = true,
-                        cornerClipRadius = rememberNavSystemCornerRadius(),
-                        cornerClipMode = NavCornerClipMode.All,
-                        dimAmount = 0.32f,
-                        blockInputDuringTransition = true,
-                        backdropColor = MiuixTheme.colorScheme.background,
-                    ),
-                ) {
-                    entry<AppRoute.Main> {
+                val predictiveBack = appState.settings.predictiveBack
+                val anyOverlayOpen = appState.showSettings ||
+                    appState.showResetDialog ||
+                    appState.showSettleDialog ||
+                    appState.pickerMode != null ||
+                    appState.selectedIndexId != null ||
+                    appState.quickTradeRequest != null ||
+                    appState.orderConfirm != null
+
+                val navContent: NavEntryBuilder.() -> Unit = remember(predictiveBack, appState, backdrop) {
+                    {
+                        entry<AppRoute.Main> {
                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                             val isWide = maxWidth >= 1000.dp
                             val railOffset = 264.dp
@@ -264,16 +260,42 @@ fun MingLanApp(textStyles: TextStyles = MiuixTheme.textStyles) {
                         }
                     }
 
-                    entry<AppRoute.StockDetail>(
-                        swipeDismiss = NavSwipeDirection.LeftToRight,
-                    ) { route ->
-                        StockDetailScreen(
-                            code = route.code,
-                            appState = appState,
-                            backdrop = backdrop,
-                            onClose = { backStack.removeLastOrNull() },
-                        )
+                        entry<AppRoute.StockDetail>(
+                            swipeDismiss = if (predictiveBack) NavSwipeDirection.LeftToRight else NavSwipeDirection.None,
+                        ) { route ->
+                            StockDetailScreen(
+                                code = route.code,
+                                appState = appState,
+                                backdrop = backdrop,
+                                onClose = { backStack.removeLastOrNull() },
+                            )
+                        }
                     }
+                }
+
+                PredictiveBackGate(
+                    enabled = predictiveBack,
+                    backEnabled = backStack.size > 1 && !anyOverlayOpen,
+                    onBack = { backStack.removeLastOrNull() },
+                ) {
+                    NavDisplay(
+                        backStack = backStack,
+                        modifier = Modifier.fillMaxSize(),
+                        onBack = { backStack.removeLastOrNull() },
+                        transition = NavTransitions.expansion(
+                            containerColor = MiuixTheme.colorScheme.background,
+                            cornerRadius = 28.dp,
+                        ),
+                        effects = NavDisplayEffects(
+                            enableCornerClip = true,
+                            cornerClipRadius = rememberNavSystemCornerRadius(),
+                            cornerClipMode = NavCornerClipMode.All,
+                            dimAmount = 0.32f,
+                            blockInputDuringTransition = true,
+                            backdropColor = MiuixTheme.colorScheme.background,
+                        ),
+                        content = navContent,
+                    )
                 }
 
                 // 4. 全局玻璃弹窗与底部弹窗

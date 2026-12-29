@@ -419,6 +419,21 @@ fun GlobalOverlays(
                 )
             }
 
+            SettingGroupTitle("交互与返回")
+            Card(
+                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                cornerRadius = 20.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                SwitchPreference(
+                    checked = s.predictiveBack,
+                    onCheckedChange = { v -> appState.updateSettings { it.copy(predictiveBack = v) } },
+                    title = "预测性返回",
+                    summary = "开启后边缘侧滑与系统返回可 1:1 跟手预览上一页；关闭后触发时直接执行一镜到底收起",
+                    insideMargin = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
+                )
+            }
+
             SettingGroupTitle("账户管理")
             Card(
                 insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),

@@ -156,6 +156,7 @@ data class AppSettingsData(
     val speedIndex: Int = 0,
     val showSparklines: Boolean = true,
     val showCandleMA: Boolean = true,
+    val predictiveBack: Boolean = true,
 )
 
 data class OrderResult(

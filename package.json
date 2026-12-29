@@ -6,6 +6,7 @@
   "scripts": {
     "build": "if [ -d .cache/gradle-home ]; then export GRADLE_USER_HOME=\"$PWD/.cache/gradle-home\"; fi; ./gradlew wasmJsBrowserDevelopmentExecutableDistribution --no-daemon --max-workers=1",
     "build:prod": "if [ -d .cache/gradle-home ]; then export GRADLE_USER_HOME=\"$PWD/.cache/gradle-home\"; fi; ./gradlew wasmJsBrowserProductionExecutableDistribution --no-daemon --max-workers=1",
+    "build:apk": "if [ -d .cache/gradle-home ]; then export GRADLE_USER_HOME=\"$PWD/.cache/gradle-home\"; fi; if [ -d .cache/android-sdk ]; then export ANDROID_HOME=\"$PWD/.cache/android-sdk\"; fi; if [ -z \"$JAVA_HOME\" ] && [ -d /root/.local/share/mise/installs/java/17.0.21.1+2 ]; then export JAVA_HOME=/root/.local/share/mise/installs/java/17.0.21.1+2; fi; ./gradlew :androidApp:assembleDebug --no-daemon --max-workers=1 && cp androidApp/build/outputs/apk/debug/androidApp-debug.apk MingLanPro-1.0.0.apk",
     "start": "node server.mjs",
     "dev": "node server.mjs"
   },

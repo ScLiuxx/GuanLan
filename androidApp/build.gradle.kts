@@ -7,10 +7,11 @@ android {
     namespace = "com.minglan"
     compileSdk = 37
     compileSdkMinor = 2
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "com.minglan"
-        minSdk = 24
+        minSdk = 33
         targetSdk = 37
         versionCode = 1
         versionName = "1.0.0"
@@ -21,8 +22,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     packaging {

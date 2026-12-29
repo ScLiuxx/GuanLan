@@ -119,6 +119,7 @@ fun StockDetailScreen(
     ) {
         // Top App Bar
         Surface(color = MiuixTheme.colorScheme.background, modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Row(
                 modifier = Modifier.widthIn(max = 1080.dp).fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -169,6 +170,7 @@ fun StockDetailScreen(
                         tint = MiuixTheme.colorScheme.onBackground,
                     )
                 }
+            }
             }
         }
 
@@ -399,6 +401,7 @@ fun StockDetailScreen(
         Surface(color = MiuixTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(
                     modifier = Modifier.widthIn(max = 1080.dp).fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
@@ -430,6 +433,7 @@ fun StockDetailScreen(
                             Text("卖出", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                     }
+                }
                 }
             }
         }

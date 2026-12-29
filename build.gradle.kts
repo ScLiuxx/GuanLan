@@ -3,8 +3,8 @@ plugins {
     id("org.jetbrains.compose") version "1.13.0"
     id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
     kotlin("plugin.serialization") version "2.5.0"
-    id("com.android.kotlin.multiplatform.library") version "9.0.1"
-    id("com.android.application") version "9.0.1" apply false
+    id("com.android.kotlin.multiplatform.library") version "9.1.1"
+    id("com.android.application") version "9.1.1" apply false
 }
 
 group = "com.minglan"
@@ -28,9 +28,10 @@ kotlin {
                 minorApiLevel = 2
             }
         }
-        minSdk = 24
+        minSdk = 33
+        buildToolsVersion = "37.0.0"
         compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
         }
     }
 
@@ -56,6 +57,7 @@ kotlin {
 
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
+            implementation("androidx.navigationevent:navigationevent-compose:1.2.0")
         }
 
         androidMain.dependencies {
