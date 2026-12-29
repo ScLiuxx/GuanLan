@@ -192,8 +192,8 @@ class AppState private constructor(
 
     fun exportCsv() {
         val name = "MingLan_Statement_${market.calendarY}-${formatTradeDate(market.calendarM, market.calendarD)}.csv"
-        PlatformBridge.downloadTextFile(name, trading.exportCsv(market))
-        notify("交割单 CSV 已生成，请在浏览器下载记录中查看")
+        val hint = PlatformBridge.downloadTextFile(name, trading.exportCsv(market))
+        notify(hint)
     }
 
     fun save() {

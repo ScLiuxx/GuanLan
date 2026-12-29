@@ -1,7 +1,6 @@
 package com.minglan
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -9,8 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -25,15 +22,15 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.minglan.nav.AppRoute
 import com.minglan.state.AppState
 import com.minglan.state.MainTab
 import com.minglan.theme.LocalFinanceColors
@@ -46,6 +43,7 @@ import com.minglan.ui.screens.StockDetailScreen
 import com.minglan.ui.screens.TradeScreen
 import com.minglan.ui.screens.WatchlistScreen
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.basic.SnackbarHost
@@ -63,6 +61,13 @@ import top.yukonga.miuix.kmp.icon.symbol.DigitalStatistics
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.icon.symbol.Starred
 import top.yukonga.miuix.kmp.icon.symbol.Wallet
+import top.yukonga.miuix.kmp.nav.core.NavCornerClipMode
+import top.yukonga.miuix.kmp.nav.core.NavDisplay
+import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
+import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
+import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
+import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
+import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.TextStyles
@@ -110,6 +115,35 @@ fun MingLanApp(textStyles: TextStyles = MiuixTheme.textStyles) {
 
         val safeInsets = WindowInsets.safeDrawing.asPaddingValues()
 
+        // Miuix 官方一镜到底导航栈（miuix-nav）：与业务 detailCode 双向同步
+        val backStack = rememberNavBackStack<AppRoute>(AppRoute.Main)
+
+        LaunchedEffect(appState.detailCode) {
+            val code = appState.detailCode
+            if (code == null) {
+                while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+            } else {
+                val dest = AppRoute.StockDetail(code)
+                if (backStack.lastOrNull() != dest) {
+                    if (backStack.contains(dest)) {
+                        while (backStack.size > 1 && backStack.lastOrNull() != dest) {
+                            backStack.removeAt(backStack.lastIndex)
+                        }
+                    } else {
+                        backStack.add(dest)
+                    }
+                }
+            }
+        }
+
+        LaunchedEffect(backStack) {
+            snapshotFlow { (backStack.lastOrNull() as? AppRoute.StockDetail)?.code }.collect { code ->
+                if (appState.detailCode != code) {
+                    appState.detailCode = code
+                }
+            }
+        }
+
         Scaffold(
             containerColor = MiuixTheme.colorScheme.background,
             contentWindowInsets = WindowInsets(0),
@@ -126,110 +160,118 @@ fun MingLanApp(textStyles: TextStyles = MiuixTheme.textStyles) {
                     AmbientAuroraBackground()
                 }
 
-                // 2. UI 主内容层（背景层兄弟节点）
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val isWide = maxWidth >= 1000.dp
-                    val railOffset = 264.dp
+                // 2. 官方一镜到底导航宿主：源卡片与详情页处于同一 NavDisplay 内，支持原位展开/收回、侧滑与预测性返回
+                NavDisplay(
+                    backStack = backStack,
+                    modifier = Modifier.fillMaxSize(),
+                    onBack = { backStack.removeLastOrNull() },
+                    transition = NavTransitions.expansion(
+                        containerColor = MiuixTheme.colorScheme.background,
+                        cornerRadius = 28.dp,
+                    ),
+                    effects = NavDisplayEffects(
+                        enableCornerClip = true,
+                        cornerClipRadius = rememberNavSystemCornerRadius(),
+                        cornerClipMode = NavCornerClipMode.All,
+                        dimAmount = 0.32f,
+                        blockInputDuringTransition = true,
+                        backdropColor = MiuixTheme.colorScheme.background,
+                    ),
+                ) {
+                    entry<AppRoute.Main> {
+                        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                            val isWide = maxWidth >= 1000.dp
+                            val railOffset = 264.dp
 
-                    val navItems = remember {
-                        listOf(
-                            GlassNavigationItem(icon = MiuixIcons.Symbol.DigitalStatistics.toImageVector(480f), label = "行情"),
-                            GlassNavigationItem(icon = MiuixIcons.Symbol.Starred.toImageVector(480f), label = "自选"),
-                            GlassNavigationItem(icon = MiuixIcons.Symbol.CurrencyConversion.toImageVector(480f), label = "交易"),
-                            GlassNavigationItem(icon = MiuixIcons.Symbol.Wallet.toImageVector(480f), label = "资产"),
-                            GlassNavigationItem(icon = MiuixIcons.Symbol.AiSummary.toImageVector(480f), label = "复盘"),
-                        )
-                    }
-                    val settingsItems = remember {
-                        listOf(
-                            GlassNavigationItem(icon = MiuixIcons.Symbol.Settings.toImageVector(460f), label = "设置"),
-                        )
-                    }
+                            val navItems = remember {
+                                listOf(
+                                    GlassNavigationItem(icon = MiuixIcons.Symbol.DigitalStatistics.toImageVector(480f), label = "行情"),
+                                    GlassNavigationItem(icon = MiuixIcons.Symbol.Starred.toImageVector(480f), label = "自选"),
+                                    GlassNavigationItem(icon = MiuixIcons.Symbol.CurrencyConversion.toImageVector(480f), label = "交易"),
+                                    GlassNavigationItem(icon = MiuixIcons.Symbol.Wallet.toImageVector(480f), label = "资产"),
+                                    GlassNavigationItem(icon = MiuixIcons.Symbol.AiSummary.toImageVector(480f), label = "复盘"),
+                                )
+                            }
+                            val settingsItems = remember {
+                                listOf(
+                                    GlassNavigationItem(icon = MiuixIcons.Symbol.Settings.toImageVector(460f), label = "设置"),
+                                )
+                            }
 
-                    val pagePadding = PaddingValues(
-                        top = safeInsets.calculateTopPadding() + 4.dp,
-                        bottom = if (isWide) 28.dp else safeInsets.calculateBottomPadding() + 96.dp,
-                        start = 14.dp,
-                        end = 14.dp,
-                    )
+                            val pagePadding = PaddingValues(
+                                top = safeInsets.calculateTopPadding() + 4.dp,
+                                bottom = if (isWide) 28.dp else safeInsets.calculateBottomPadding() + 96.dp,
+                                start = 14.dp,
+                                end = 14.dp,
+                            )
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(start = if (isWide) railOffset else 0.dp),
-                    ) {
-                        AnimatedContent(
-                            targetState = appState.currentTab,
-                            transitionSpec = {
-                                (fadeIn(GlassMotion.springOf(1f, 0.25f)) + scaleIn(initialScale = 0.985f, animationSpec = GlassMotion.springOf(1f, 0.3f))) togetherWith
-                                    (fadeOut(tween(130)))
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                            label = "mainTabSwitch",
-                        ) { tab ->
-                            when (tab) {
-                                MainTab.MARKET.ordinal -> MarketScreen(appState, backdrop, pagePadding)
-                                MainTab.WATCHLIST.ordinal -> WatchlistScreen(appState, pagePadding)
-                                MainTab.TRADE.ordinal -> TradeScreen(appState, backdrop, pagePadding)
-                                MainTab.PORTFOLIO.ordinal -> PortfolioScreen(appState, backdrop, pagePadding)
-                                else -> InsightsScreen(appState, backdrop, pagePadding)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(start = if (isWide) railOffset else 0.dp),
+                            ) {
+                                AnimatedContent(
+                                    targetState = appState.currentTab,
+                                    transitionSpec = {
+                                        (fadeIn(GlassMotion.springOf(1f, 0.25f)) + scaleIn(initialScale = 0.985f, animationSpec = GlassMotion.springOf(1f, 0.3f))) togetherWith
+                                            (fadeOut(tween(130)))
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                    label = "mainTabSwitch",
+                                ) { tab ->
+                                    when (tab) {
+                                        MainTab.MARKET.ordinal -> MarketScreen(appState, backdrop, pagePadding)
+                                        MainTab.WATCHLIST.ordinal -> WatchlistScreen(appState, pagePadding)
+                                        MainTab.TRADE.ordinal -> TradeScreen(appState, backdrop, pagePadding)
+                                        MainTab.PORTFOLIO.ordinal -> PortfolioScreen(appState, backdrop, pagePadding)
+                                        else -> InsightsScreen(appState, backdrop, pagePadding)
+                                    }
+                                }
+                            }
+
+                            if (isWide) {
+                                val railState = rememberGlassNavigationRailState(initialExpanded = true)
+                                GlassNavigationRail(
+                                    items = navItems,
+                                    selectedIndex = appState.currentTab,
+                                    onSelect = { idx -> if (idx in 0..4) appState.currentTab = idx else appState.showSettings = true },
+                                    backdrop = backdrop,
+                                    modifier = Modifier.fillMaxSize(),
+                                    state = railState,
+                                    secondaryItems = settingsItems,
+                                    showToggle = false,
+                                    defaultWindowInsetsPadding = false,
+                                    collapsedTop = 12.dp,
+                                    expandedWidth = 236.dp,
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxSize()
+                                        .padding(bottom = safeInsets.calculateBottomPadding() + 12.dp),
+                                    contentAlignment = Alignment.BottomCenter,
+                                ) {
+                                    GlassNavigationBar(
+                                        items = navItems,
+                                        selectedIndex = appState.currentTab,
+                                        onSelect = { idx -> appState.currentTab = idx },
+                                        backdrop = backdrop,
+                                        defaultWindowInsetsPadding = false,
+                                    )
+                                }
                             }
                         }
                     }
 
-                    if (isWide) {
-                        val railState = rememberGlassNavigationRailState(initialExpanded = true)
-                        GlassNavigationRail(
-                            items = navItems,
-                            selectedIndex = appState.currentTab,
-                            onSelect = { idx -> if (idx in 0..4) appState.currentTab = idx else appState.showSettings = true },
-                            backdrop = backdrop,
-                            modifier = Modifier.fillMaxSize(),
-                            state = railState,
-                            secondaryItems = settingsItems,
-                            showToggle = false,
-                            defaultWindowInsetsPadding = false,
-                            collapsedTop = 12.dp,
-                            expandedWidth = 236.dp,
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxSize()
-                                .padding(bottom = safeInsets.calculateBottomPadding() + 12.dp),
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
-                            GlassNavigationBar(
-                                items = navItems,
-                                selectedIndex = appState.currentTab,
-                                onSelect = { idx -> appState.currentTab = idx },
-                                backdrop = backdrop,
-                                defaultWindowInsetsPadding = false,
-                            )
-                        }
-                    }
-
-                    // 3. 股票详情全屏滑入覆盖层（仍在根 Scaffold 内部，弹窗可叠在其上）
-                    var lastDetailCode by remember { mutableStateOf("600519.SH") }
-                    appState.detailCode?.let { lastDetailCode = it }
-                    AnimatedVisibility(
-                        visible = appState.detailCode != null,
-                        enter = slideInHorizontally(
-                            initialOffsetX = { it / 5 },
-                            animationSpec = GlassMotion.springOf(damping = 0.92f, response = 0.34f),
-                        ) + fadeIn(tween(180)),
-                        exit = slideOutHorizontally(
-                            targetOffsetX = { it / 6 },
-                            animationSpec = tween(200),
-                        ) + fadeOut(tween(170)),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
+                    entry<AppRoute.StockDetail>(
+                        swipeDismiss = NavSwipeDirection.LeftToRight,
+                    ) { route ->
                         StockDetailScreen(
-                            code = lastDetailCode,
+                            code = route.code,
                             appState = appState,
                             backdrop = backdrop,
-                            onClose = { appState.detailCode = null },
+                            onClose = { backStack.removeLastOrNull() },
                         )
                     }
                 }

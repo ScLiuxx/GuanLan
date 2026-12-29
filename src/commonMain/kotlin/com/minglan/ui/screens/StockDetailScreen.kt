@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -118,7 +120,7 @@ fun StockDetailScreen(
         // Top App Bar
         Surface(color = MiuixTheme.colorScheme.background, modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.widthIn(max = 1080.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier.widthIn(max = 1080.dp).fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(
@@ -398,7 +400,7 @@ fun StockDetailScreen(
             Column(modifier = Modifier.fillMaxWidth()) {
                 HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
                 Column(
-                    modifier = Modifier.widthIn(max = 1080.dp).fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.widthIn(max = 1080.dp).fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
                     if (pos != null) {
                         Text(

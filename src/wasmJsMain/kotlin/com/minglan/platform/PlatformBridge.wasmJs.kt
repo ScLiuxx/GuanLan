@@ -39,8 +39,9 @@ actual object PlatformBridge {
         localStorage.getItem(key)
     }.getOrNull()
 
-    actual fun downloadTextFile(fileName: String, content: String) {
+    actual fun downloadTextFile(fileName: String, content: String): String {
         runCatching { downloadTextJs(fileName, content) }
+        return "交割单 CSV 已生成，请在浏览器下载记录中查看"
     }
 
     actual fun finishLoadingOverlay() {

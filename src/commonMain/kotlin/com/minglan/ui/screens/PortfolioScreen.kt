@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minglan.model.OrderSide
+import com.minglan.nav.AppRoute
 import com.minglan.state.AppState
 import com.minglan.theme.LocalFinanceColors
 import com.minglan.theme.changeColor
@@ -49,6 +50,7 @@ import com.minglan.ui.components.MetricCell
 import com.minglan.ui.components.SectionHeader
 import com.minglan.ui.components.TagPill
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -323,7 +325,16 @@ fun PortfolioScreen(
                         val pnlPct = trading.positionPnlPct(pos, s)
                         val dayPnl = trading.positionDayPnlCny(pos, s)
                         val sellable = trading.sellableShares(pos.code, market, appState.settings.tPlusOne)
-                        AppCard(insideMargin = PaddingValues(16.dp), onClick = { appState.openDetail(pos.code) }) {
+                        AppCard(
+                            modifier = Modifier.navTransitionSource(
+                                route = AppRoute.StockDetail(pos.code),
+                                cornerRadius = 20.dp,
+                                containerColor = MiuixTheme.colorScheme.surfaceContainer,
+                                sourceKey = "pos_${pos.code}",
+                            ),
+                            insideMargin = PaddingValues(16.dp),
+                            onClick = { appState.openDetail(pos.code) },
+                        ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {

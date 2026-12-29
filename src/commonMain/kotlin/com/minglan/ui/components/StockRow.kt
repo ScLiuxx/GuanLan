@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minglan.model.Stock
+import com.minglan.nav.AppRoute
 import com.minglan.state.AppState
 import com.minglan.theme.LocalFinanceColors
 import com.minglan.theme.changeColor
@@ -29,6 +30,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
+import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -47,7 +49,12 @@ fun StockRow(
     val watched = appState.market.watchlist.contains(stock.code)
 
     AppCard(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().navTransitionSource(
+            route = AppRoute.StockDetail(stock.code),
+            cornerRadius = 16.dp,
+            containerColor = MiuixTheme.colorScheme.surfaceContainer,
+            sourceKey = stock.code,
+        ),
         cornerRadius = 16.dp,
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
         onClick = onClick ?: { appState.openDetail(stock.code) },

@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.compose") version "1.13.0"
     id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
     kotlin("plugin.serialization") version "2.5.0"
+    id("com.android.kotlin.multiplatform.library") version "9.0.1"
+    id("com.android.application") version "9.0.1" apply false
 }
 
 group = "com.minglan"
@@ -17,6 +19,19 @@ kotlin {
             }
         }
         binaries.executable()
+    }
+
+    android {
+        namespace = "com.minglan.shared"
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 2
+            }
+        }
+        minSdk = 24
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
+        }
     }
 
     compilerOptions {
@@ -37,9 +52,14 @@ kotlin {
             implementation("top.yukonga.miuix.kmp:miuix-squircle:$miuixVersion")
             implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:$miuixVersion")
             implementation("top.yukonga.miuix.kmp:miuix-material:$miuixVersion")
+            implementation("top.yukonga.miuix.kmp:miuix-nav:$miuixVersion")
 
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
+        }
+
+        androidMain.dependencies {
+            implementation("androidx.core:core:1.16.0")
         }
     }
 }
