@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Fill
@@ -102,8 +103,8 @@ fun IntradayChart(
     val reveal = rememberRustSpring(0f)
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        reveal.onRest { revealed = true }
         reveal.animateTo(1f, MingLanMotion.GentleSpec)
+        reveal.onRest { revealed = true }
     }
 
     val activePoint = selectedIndex?.let { idx -> points.getOrNull(idx) }
@@ -188,6 +189,7 @@ fun IntradayChart(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(chartHeight)
+                .graphicsLayer()
                 .semantics {
                     contentDescription = "分时走势图，最新价 ${legendPoint?.price?.fixed(decimals) ?: "--"}，涨跌幅 ${formatPct(legendPct)}"
                 }
@@ -229,9 +231,8 @@ fun IntradayChart(
                     val volBottom = h - 18.dp.toPx()
                     val stroke1 = 1.dp.toPx()
 
-                    val prices = points.map { it.price }
-                    val highs = prices.maxOrNull() ?: prevClose
-                    val lows = prices.minOrNull() ?: prevClose
+                    val highs = if (points.isNotEmpty()) points.maxOf { it.price } else prevClose
+                    val lows = if (points.isNotEmpty()) points.minOf { it.price } else prevClose
                     val dev = max(abs(highs - prevClose), abs(prevClose - lows)).coerceAtLeast(prevClose * 0.0035)
                     val upper = prevClose + dev * 1.12
                     val lower = prevClose - dev * 1.12
@@ -277,15 +278,7 @@ fun IntradayChart(
                     val hasPoints = points.isNotEmpty()
                     val maxVol = if (hasPoints) points.maxOf { it.volume }.coerceAtLeast(1.0) else 1.0
                     val barW = (plotW / (domainMaxMinute * 0.55f).coerceAtLeast(20f)).coerceIn(1.5.dp.toPx(), 4.dp.toPx())
-                    val volumeBars = if (hasPoints) points.map { p ->
-                        val x = xOf(p.minuteIndex)
-                        val barH = (p.volume / maxVol * (volBottom - volTop)).toFloat()
-                        ChartVolumeBar(
-                            color = (if (p.price >= prevClose) finance.up else finance.down).copy(alpha = 0.45f),
-                            topLeft = Offset((x - barW / 2f).coerceAtLeast(left), volBottom - barH),
-                            size = Size(barW, barH),
-                        )
-                    } else emptyList()
+                    val volSpan = (volBottom - volTop).coerceAtLeast(1f)
 
                     val pricePath = Path()
                     val avgPath = Path()
@@ -333,11 +326,6 @@ fun IntradayChart(
                     }
                     val tagColor = if (lastPt != null && lastPt.price >= prevClose) finance.up else finance.down
 
-                    val selIdx = selectedIndex
-                    val selPoint = if (selIdx != null && selIdx in points.indices) points[selIdx] else null
-                    val selX = selPoint?.let { xOf(it.minuteIndex) } ?: 0f
-                    val selY = selPoint?.let { yOf(it.price) } ?: 0f
-
                     onDrawBehind {
                         for (g in gridLines) {
                             drawLine(
@@ -360,8 +348,17 @@ fun IntradayChart(
 
                         val revealValue = reveal.value
                         clipRect(right = left + plotW * revealValue) {
-                            for (bar in volumeBars) {
-                                drawRect(color = bar.color, topLeft = bar.topLeft, size = bar.size)
+                            // 成交量柱直接按点绘制，避免每次行情刷新分配 240 个临时对象
+                            for (p in points) {
+                                val x = left + minuteToFraction(p.minuteIndex, domainMaxMinute) * plotW
+                                val barH = (p.volume / maxVol * volSpan).toFloat()
+                                if (barH > 0f) {
+                                    drawRect(
+                                        color = (if (p.price >= prevClose) finance.up else finance.down).copy(alpha = 0.45f),
+                                        topLeft = Offset((x - barW / 2f).coerceAtLeast(left), volBottom - barH),
+                                        size = Size(barW, barH),
+                                    )
+                                }
                             }
                             drawPath(path = fillPath, brush = fillBrush)
                             drawPath(path = pricePath, color = lineColor, style = priceStroke)
@@ -387,7 +384,12 @@ fun IntradayChart(
                             }
                         }
 
+                        // 十字光标索引只在绘制阶段读取，悬停移动不会让 drawWithCache 重建路径与文字排版
+                        val selIdx = selectedIndex
+                        val selPoint = if (selIdx != null && selIdx in points.indices) points[selIdx] else null
                         if (selPoint != null) {
+                            val selX = xOf(selPoint.minuteIndex)
+                            val selY = yOf(selPoint.price)
                             drawLine(crosshairColor, Offset(selX, top), Offset(selX, volBottom), strokeWidth = stroke1, pathEffect = crossDash)
                             drawLine(crosshairColor, Offset(left, selY), Offset(right, selY), strokeWidth = stroke1, pathEffect = crossDash)
                             drawCircle(color = lineColor, radius = 4.5.dp.toPx(), center = Offset(selX, selY))
@@ -416,12 +418,6 @@ private data class ChartGridLine(
     val layout: TextLayoutResult,
 )
 
-private data class ChartVolumeBar(
-    val color: Color,
-    val topLeft: Offset,
-    val size: Size,
-)
-
 @Composable
 private fun IntradayPulseOverlay(
     points: List<PricePoint>,
@@ -431,7 +427,7 @@ private fun IntradayPulseOverlay(
     modifier: Modifier = Modifier,
 ) {
     val phase = LocalPulsePhase.current
-    Canvas(modifier = modifier) {
+    Canvas(modifier = modifier.graphicsLayer()) {
         if (points.isEmpty()) return@Canvas
         val w = size.width
         val h = size.height
@@ -553,6 +549,7 @@ fun CandlestickChart(
         modifier = modifier
             .fillMaxWidth()
             .height(248.dp)
+            .graphicsLayer()
             .semantics {
                 contentDescription = "K线图，共 ${shown.size} 根K线，最新收盘 ${refCandle?.close?.fixed(decimals) ?: "--"}"
             }
@@ -657,21 +654,6 @@ fun CandlestickChart(
                 } else emptyList()
 
                 val crossDash = PathEffect.dashPathEffect(floatArrayOf(5f, 5f))
-                val actIdx = activeIdx
-                val cross = if (hasData && actIdx != null && actIdx in shown.indices) {
-                    val c = shown[actIdx]
-                    val cx = left + slot * (actIdx + 0.5f)
-                    val cy = yOf(c.close)
-                    CandleCrosshair(
-                        cx = cx,
-                        cy = cy,
-                        tagLayout = textMeasurer.measure(
-                            c.close.fixed(decimals),
-                            labelStyle.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
-                        ),
-                        tagColor = if (c.close >= c.open) finance.up else finance.down,
-                    )
-                } else null
 
                 onDrawBehind {
                     if (!hasData) return@onDrawBehind
@@ -707,21 +689,31 @@ fun CandlestickChart(
                         drawText(layout, topLeft = Offset(tx, h - layout.size.height - 2.dp.toPx()))
                     }
 
-                    if (cross != null) {
-                        drawLine(crosshairColor, Offset(cross.cx, top), Offset(cross.cx, volBottom), strokeWidth = stroke1, pathEffect = crossDash)
-                        drawLine(crosshairColor, Offset(left, cross.cy), Offset(right, cross.cy), strokeWidth = stroke1, pathEffect = crossDash)
+                    // 十字光标索引只在绘制阶段读取，避免悬停移动时重建 K 线/均线路径缓存
+                    val actIdx = selectedIndex?.coerceIn(0, (shown.size - 1).coerceAtLeast(0))
+                    if (actIdx != null && actIdx in shown.indices) {
+                        val c = shown[actIdx]
+                        val cx = left + slot * (actIdx + 0.5f)
+                        val cy = yOf(c.close)
+                        val tagColor = if (c.close >= c.open) finance.up else finance.down
+                        val tagLayout = textMeasurer.measure(
+                            c.close.fixed(decimals),
+                            labelStyle.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
+                        )
+                        drawLine(crosshairColor, Offset(cx, top), Offset(cx, volBottom), strokeWidth = stroke1, pathEffect = crossDash)
+                        drawLine(crosshairColor, Offset(left, cy), Offset(right, cy), strokeWidth = stroke1, pathEffect = crossDash)
                         val tagH = 18.dp.toPx()
                         val tagW = axisWidthDp.toPx() - 4.dp.toPx()
-                        val tagY = (cross.cy - tagH / 2f).coerceIn(top, priceBottom - tagH)
+                        val tagY = (cy - tagH / 2f).coerceIn(top, priceBottom - tagH)
                         drawRoundRect(
-                            color = cross.tagColor,
+                            color = tagColor,
                             topLeft = Offset(right + 2.dp.toPx(), tagY),
                             size = Size(tagW, tagH),
                             cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
                         )
                         drawText(
-                            cross.tagLayout,
-                            topLeft = Offset(right + 2.dp.toPx() + (tagW - cross.tagLayout.size.width) / 2f, tagY + (tagH - cross.tagLayout.size.height) / 2f),
+                            tagLayout,
+                            topLeft = Offset(right + 2.dp.toPx() + (tagW - tagLayout.size.width) / 2f, tagY + (tagH - tagLayout.size.height) / 2f),
                         )
                     }
                 }
@@ -740,13 +732,6 @@ private data class CandleBar(
     val bull: Boolean,
 )
 
-private data class CandleCrosshair(
-    val cx: Float,
-    val cy: Float,
-    val tagLayout: TextLayoutResult,
-    val tagColor: Color,
-)
-
 @Composable
 fun Sparkline(
     prices: List<Double>,
@@ -755,7 +740,7 @@ fun Sparkline(
 ) {
     Canvas(
         onDraw = {},
-        modifier = modifier.drawWithCache {
+        modifier = modifier.graphicsLayer().drawWithCache {
             val w = size.width
             val h = size.height
             if (prices.size < 2) {
@@ -869,6 +854,7 @@ fun EquityCurveChart(
         modifier = modifier
             .fillMaxWidth()
             .height(heightDp.dp)
+            .graphicsLayer()
             .semantics {
                 contentDescription = "资产净值曲线，当前总资产 ${(active?.equity ?: 0.0).let { (it / 10000.0).fixed(2) }}万元"
             }
@@ -965,9 +951,6 @@ fun EquityCurveChart(
                     }
                 } else emptyList()
 
-                val sel = selectedIndex
-                val selX = if (hasData && sel != null && sel in points.indices) xOf(sel) else null
-                val selY = if (selX != null) yOf(points[sel!!].equity) else 0f
                 val selDash = PathEffect.dashPathEffect(floatArrayOf(4f, 4f))
 
                 onDrawBehind {
@@ -999,7 +982,11 @@ fun EquityCurveChart(
                         drawText(layout, topLeft = Offset(tx, h - layout.size.height - 2.dp.toPx()))
                     }
 
-                    if (selX != null) {
+                    // 悬停索引只在绘制阶段读取，移动十字线不重建路径缓存
+                    val sel = selectedIndex
+                    if (sel != null && sel in points.indices) {
+                        val selX = xOf(sel)
+                        val selY = yOf(points[sel].equity)
                         drawLine(labelColor, Offset(selX, top), Offset(selX, bottom), strokeWidth = stroke1, pathEffect = selDash)
                         drawCircle(Color.White, radius = 5.dp.toPx(), center = Offset(selX, selY))
                         drawCircle(curveColor, radius = 3.dp.toPx(), center = Offset(selX, selY))

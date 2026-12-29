@@ -224,13 +224,13 @@ class AppState private constructor(
             for (iq in market.indices) TencentDataSource.indexTcodes[iq.id]?.let { mapping[it] = iq.id }
             val quotes = runCatching { TencentDataSource.fetchQuotes(mapping) }.getOrDefault(emptyMap())
             if (quotes.size >= 5) {
-                TencentDataSource.applyQuotes(market, quotes)
+                applyQuotesSnapshot(quotes)
                 market.realConnected = true
                 market.realFetching = false
                 market.realStatusText = "腾讯财经实时行情 · 已连接"
                 val cur = detailCode
                 if (cur != null) {
-                    runCatching { TencentDataSource.syncStockCharts(market, cur) }
+                    runCatching { TencentDataSource.syncStockCharts(market, cur, force = true) }
                 }
                 notify("已刷新 ${quotes.size} 只标的实时行情")
             } else {
@@ -241,6 +241,27 @@ class AppState private constructor(
             delay(280)
             marketRefreshing = false
         }
+    }
+
+    /**
+     * 单次快照提交应用全市场报价：当前详情与自选股优先写入，
+     * 一次提交完成全部状态更新，避免多次分帧提交带来多余整屏重绘。
+     */
+    private fun applyQuotesSnapshot(quotes: Map<String, TencentDataSource.QuoteSnap>) {
+        if (quotes.isEmpty()) return
+        val ordered = LinkedHashMap<String, TencentDataSource.QuoteSnap>(quotes.size)
+        val focus = market.chartFocusCode
+        if (focus != null) quotes[focus]?.let { ordered[focus] = it }
+        for (code in market.watchlist) {
+            if (!ordered.containsKey(code)) quotes[code]?.let { ordered[code] = it }
+        }
+        for ((k, v) in quotes) {
+            if (!ordered.containsKey(k)) ordered[k] = v
+        }
+        // 单次快照提交应用全部报价：当前详情/自选优先写入，但避免多次分帧提交带来多余整屏重绘
+        TencentDataSource.applyQuotesBatch(market, ordered)
+        market.tickCounter++
+        market.lastRealSyncLabel = PlatformBridge.currentTimeLabel()
     }
 
     private fun notifyFills(filled: List<com.minglan.model.OrderRecord>) {
@@ -300,7 +321,7 @@ class AppState private constructor(
 
                 val quotes = runCatching { TencentDataSource.fetchQuotes(mapping) }.getOrDefault(emptyMap())
                 if (quotes.size >= 5) {
-                    TencentDataSource.applyQuotes(market, quotes)
+                    applyQuotesSnapshot(quotes)
                     market.realConnected = true
                     market.realStatusText = "腾讯财经实时行情 · 已连接"
                     market.realFetching = false
@@ -344,12 +365,11 @@ class AppState private constructor(
                         }
                     }
                 }
+                // 日K / 五日按需在打开详情时拉取，后台只预热迷你走势所需的分时数据
                 val hasMissingCharts = market.stocks.values.any { st ->
-                    !market.realIntradayLoaded.contains(st.code) ||
-                        !market.realKlineLoaded.contains(st.code) ||
-                        (st.market != com.minglan.model.Market.US && !market.realFiveDayLoaded.contains(st.code))
+                    !market.realIntradayLoaded.contains(st.code)
                 }
-                // 首次全量预热；若个别标的因网络抖动拉取失败，每 60 秒（120 个轮询周期）仅补拉缺失图表
+                // 首次全量预热；若个别标的因网络抖动拉取失败，每 60 秒（120 个轮询周期）仅补拉缺失分时
                 val shouldWarmUp = !realWarmupDone || (hasMissingCharts && cycle - lastWarmupCycle >= 120)
                 if (shouldWarmUp && warmUpJob?.isActive != true) {
                     realWarmupDone = true

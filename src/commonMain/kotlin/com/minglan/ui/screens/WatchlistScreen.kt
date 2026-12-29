@@ -190,14 +190,14 @@ fun WatchlistScreen(
                         }
                     }
                 } else {
-                    items(sorted, key = { it.code }) { stock ->
+                    items(sorted, key = { it.code }, contentType = { "stock_row" }) { stock ->
                         StockRow(
                             stock = stock,
                             appState = appState,
                             showStar = true,
                             modifier = Modifier.animateItem(
                                 fadeInSpec = MingLanMotion.Standard,
-                                placementSpec = MingLanMotion.OffsetPlacement,
+                                placementSpec = null,
                                 fadeOutSpec = MingLanMotion.Snappy,
                             ),
                         )

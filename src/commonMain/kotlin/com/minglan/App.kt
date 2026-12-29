@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -143,6 +144,7 @@ fun MingLanApp(textStyles: TextStyles = MiuixTheme.textStyles) {
 
         LaunchedEffect(appState.detailCode) {
             val code = appState.detailCode
+            appState.market.focusChart(code)
             if (code == null) {
                 while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
             } else {
@@ -376,13 +378,13 @@ private fun AmbientAuroraBackground() {
     val isDark = finance.isDark
     val alpha1 = if (isDark) 0.22f else 0.14f
     val alpha2 = if (isDark) 0.16f else 0.10f
-    // 极光场漂移坐标由 Rust 引擎计算（12s / 15s 周期）；环境帧约 25fps 更新，
-    // 仅在绘制阶段读取，不触发任何重组，也避免全屏径向渐变每帧重绘。
+    // 极光背景保持静态：坐标由 Rust 引擎在首次绘制时采样，之后不随帧循环重绘，
+    // 避免全屏径向渐变与玻璃背景采样持续消耗 GPU / 合成器。
     val auroraFrame = LocalAuroraFrame.current
 
     Canvas(
         onDraw = {},
-        modifier = Modifier.fillMaxSize().drawWithCache {
+        modifier = Modifier.fillMaxSize().graphicsLayer().drawWithCache {
             val w = size.width
             val h = size.height
             val r1 = w.coerceAtLeast(h) * 0.55f

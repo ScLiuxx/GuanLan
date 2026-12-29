@@ -1,6 +1,7 @@
 package com.minglan.data
 
 import com.minglan.engine.MarketEngine
+import com.minglan.engine.replaceLastItem
 import com.minglan.model.Candle
 import com.minglan.model.Market
 import com.minglan.model.OrderBookLevel
@@ -159,52 +160,73 @@ object TencentDataSource {
         return out
     }
 
-    fun applyQuotes(market: MarketEngine, quotes: Map<String, QuoteSnap>) {
+    /**
+     * 批量应用报价快照：只写入变化字段，不推进全局 tick 元数据。
+     * 供上层按批次分帧调用，避免一次行情轮询在同一帧内触发全市场 50+ 行重组。
+     */
+    fun applyQuotesBatch(market: MarketEngine, quotes: Map<String, QuoteSnap>) {
         for ((internalId, q) in quotes) {
             val s = market.stocks[internalId]
             if (s != null) {
                 val old = s.price
-                s.prevClose = q.prevClose
-                s.open = q.open
-                s.price = q.price
-                s.high = max(q.high, max(q.open, q.price))
-                s.low = min(q.low, min(q.open, q.price)).let { if (it > 0) it else q.price }
-                s.volume = q.volumeShares
-                s.amount = q.amountLocal
-                s.lastTickDir = when {
+                // 仅在值真正变化时写入快照状态，避免休市/无波动轮询触发全市场无意义重组
+                if (s.prevClose != q.prevClose) s.prevClose = q.prevClose
+                if (s.open != q.open) s.open = q.open
+                if (s.price != q.price) s.price = q.price
+                val newHigh = max(q.high, max(q.open, q.price))
+                val newLow = min(q.low, min(q.open, q.price)).let { if (it > 0) it else q.price }
+                if (s.high != newHigh) s.high = newHigh
+                if (s.low != newLow) s.low = newLow
+                if (s.volume != q.volumeShares) s.volume = q.volumeShares
+                if (s.amount != q.amountLocal) s.amount = q.amountLocal
+                val newDir = when {
                     q.price > old + 1e-9 -> 1
                     q.price < old - 1e-9 -> -1
                     else -> s.lastTickDir
                 }
-                if (q.turnoverRate != null) {
-                    s.turnoverRate = q.turnoverRate
-                } else if (s.floatCapYi > 0 && q.volumeShares > 0) {
-                    s.turnoverRate = (q.volumeShares / (s.floatCapYi * 1e8) * 100.0).roundTo(2)
-                }
-                market.realOrderBook[s.code] = Pair(q.bids, q.asks)
+                if (s.lastTickDir != newDir) s.lastTickDir = newDir
+                val newTurnover = q.turnoverRate ?: if (s.floatCapYi > 0 && q.volumeShares > 0) {
+                    (q.volumeShares / (s.floatCapYi * 1e8) * 100.0).roundTo(2)
+                } else null
+                if (newTurnover != null && s.turnoverRate != newTurnover) s.turnoverRate = newTurnover
+                val newBook = Pair(q.bids, q.asks)
+                if (market.realOrderBook[s.code] != newBook) market.realOrderBook[s.code] = newBook
 
                 if (market.realIntradayLoaded.contains(s.code) && s.points.isNotEmpty()) {
-                    s.points = s.points.dropLast(1) + s.points.last().copy(price = q.price)
+                    val lastPoint = s.points.last()
+                    if (lastPoint.price != q.price) {
+                        s.points = replaceLastItem(s.points, lastPoint.copy(price = q.price))
+                    }
                 }
-                if (market.realKlineLoaded.contains(s.code) && s.daily.isNotEmpty()) {
+                // 日K只服务详情页：仅聚焦标的更新，避免每 3 秒为全市场重建 50 份 K 线列表
+                if (market.chartFocusCode == s.code && market.realKlineLoaded.contains(s.code) && s.daily.isNotEmpty()) {
                     val last = s.daily.last()
-                    s.daily = s.daily.dropLast(1) + last.copy(
-                        close = q.price,
-                        high = maxOf(last.high, q.price),
-                        low = if (last.low > 0) minOf(last.low, q.price) else q.price,
-                    )
+                    if (last.close != q.price) {
+                        s.daily = replaceLastItem(s.daily, last.copy(
+                            close = q.price,
+                            high = maxOf(last.high, q.price),
+                            low = if (last.low > 0) minOf(last.low, q.price) else q.price,
+                        ))
+                    }
                 }
                 continue
             }
             val iq = market.indices.firstOrNull { it.id == internalId }
             if (iq != null) {
-                iq.prevClose = q.prevClose
-                iq.price = q.price
+                if (iq.prevClose != q.prevClose) iq.prevClose = q.prevClose
+                if (iq.price != q.price) iq.price = q.price
                 if (iq.points.isNotEmpty()) {
-                    iq.points = iq.points.dropLast(1) + iq.points.last().copy(price = q.price)
+                    val lastPoint = iq.points.last()
+                    if (lastPoint.price != q.price) {
+                        iq.points = replaceLastItem(iq.points, lastPoint.copy(price = q.price))
+                    }
                 }
             }
         }
+    }
+
+    fun applyQuotes(market: MarketEngine, quotes: Map<String, QuoteSnap>) {
+        applyQuotesBatch(market, quotes)
         market.tickCounter++
         market.lastRealSyncLabel = PlatformBridge.currentTimeLabel()
     }
@@ -347,28 +369,37 @@ object TencentDataSource {
         }.getOrNull()
     }
 
-    suspend fun syncStockCharts(market: MarketEngine, code: String) = coroutineScope {
-        val s = market.stocks[code] ?: return@coroutineScope
+    /**
+     * 同步详情页图表：分时优先并立即应用，日K / 五日仅在尚未加载（或强制刷新）时按需拉取，
+     * 阶段之间让出一帧，避免打开详情或轮询刷新时多个大 JSON 解析与图表重建挤在同一帧。
+     */
+    suspend fun syncStockCharts(market: MarketEngine, code: String, force: Boolean = false) {
+        val s = market.stocks[code] ?: return
         val tc = quoteCodeOf(s)
-        val minuteDef = async { fetchIntraday(tc, s.market, s.decimals) }
-        val klineDef = async { fetchDailyKline(tc, s.market) }
-        val fiveDef = if (s.market != Market.US) async { fetchFiveDay(tc, s.market, s.decimals) } else null
-
-        val m = minuteDef.await()
+        val m = fetchIntraday(tc, s.market, s.decimals)
         if (!m.isNullOrEmpty() && market.realConnected) {
             s.points = m
             market.realIntradayLoaded.add(code)
             if (s.isAshare) market.simMinute = m.last().minuteIndex.coerceIn(0, 241)
         }
-        val k = klineDef.await()
-        if (!k.isNullOrEmpty() && market.realConnected) {
-            s.daily = k
-            market.realKlineLoaded.add(code)
+        val needKline = force || !market.realKlineLoaded.contains(code)
+        val needFive = s.market != Market.US && (force || !market.realFiveDayLoaded.contains(code))
+        if (!needKline && !needFive) return
+        kotlinx.coroutines.delay(24)
+        if (needKline) {
+            val k = fetchDailyKline(tc, s.market)
+            if (!k.isNullOrEmpty() && market.realConnected) {
+                s.daily = k
+                market.realKlineLoaded.add(code)
+            }
         }
-        val f = fiveDef?.await()
-        if (!f.isNullOrEmpty() && market.realConnected) {
-            s.fiveDay = f
-            market.realFiveDayLoaded.add(code)
+        if (needFive) {
+            kotlinx.coroutines.delay(16)
+            val f = fetchFiveDay(tc, s.market, s.decimals)
+            if (!f.isNullOrEmpty() && market.realConnected) {
+                s.fiveDay = f
+                market.realFiveDayLoaded.add(code)
+            }
         }
     }
 
@@ -390,56 +421,35 @@ object TencentDataSource {
                     }
                 }
             }
+            kotlinx.coroutines.delay(24)
         }
 
-        // 2. 个股分时（5 并发，优先当前详情与自选股），立即应用到迷你走势与分时图
+        // 2. 个股分时（4 并发，优先当前详情与自选股），立即应用到迷你走势与分时图。
+        // 日K / 五日不在后台全量预热（免费接口请求量大且仅详情页可见），打开详情时按需加载。
         val ordered = market.stocks.values.sortedByDescending { st ->
             (if (st.code == preferredFirstCode) 2 else 0) + (if (market.watchlist.contains(st.code)) 1 else 0)
         }
         val needIntraday = ordered.filterNot { market.realIntradayLoaded.contains(it.code) }
-        for (batch in needIntraday.chunked(5)) {
+        val pendingPoints = ArrayList<Pair<String, List<PricePoint>>>(needIntraday.size)
+        for (batch in needIntraday.chunked(4)) {
             val results = batch.map { st ->
                 async { Triple(st.code, st.isAshare, fetchIntraday(quoteCodeOf(st), st.market, st.decimals)) }
             }.awaitAll()
             if (!market.realConnected) return@coroutineScope
-            for ((code, isA, pts) in results) {
-                if (!pts.isNullOrEmpty()) {
-                    market.stocks[code]?.let { st ->
-                        st.points = pts
-                        market.realIntradayLoaded.add(code)
-                        if (isA) market.simMinute = pts.last().minuteIndex.coerceIn(0, 241)
-                    }
-                }
+            for ((code, _, pts) in results) {
+                if (!pts.isNullOrEmpty()) pendingPoints.add(code to pts)
             }
+            kotlinx.coroutines.delay(24)
         }
-
-        // 3. 日K 与 五日（每只股票内部串行请求，保持全局最多 5 个并发连接；已加载的跳过）
-        for (batch in ordered.chunked(5)) {
-            val results = batch.map { st ->
-                async {
-                    val tc = quoteCodeOf(st)
-                    val k = if (!market.realKlineLoaded.contains(st.code)) fetchDailyKline(tc, st.market) else null
-                    val f = if (st.market != Market.US && !market.realFiveDayLoaded.contains(st.code)) {
-                        fetchFiveDay(tc, st.market, st.decimals)
-                    } else {
-                        null
-                    }
-                    Triple(st.code, k, f)
-                }
-            }.awaitAll()
-            if (!market.realConnected) return@coroutineScope
-            for ((code, k, f) in results) {
+        // 预热结果统一提交：避免每批 4 只标的更新就触发一次整屏重绘，也避免迷你走势分批闪烁
+        if (pendingPoints.isNotEmpty() && market.realConnected) {
+            for ((code, pts) in pendingPoints) {
                 val st = market.stocks[code] ?: continue
-                if (!k.isNullOrEmpty()) {
-                    st.daily = k
-                    market.realKlineLoaded.add(code)
-                }
-                if (!f.isNullOrEmpty()) {
-                    st.fiveDay = f
-                    market.realFiveDayLoaded.add(code)
-                }
+                st.points = pts
+                market.realIntradayLoaded.add(code)
+                if (st.isAshare) market.simMinute = pts.last().minuteIndex.coerceIn(0, 241)
             }
+            market.tickCounter++
         }
-        market.tickCounter++
     }
 }

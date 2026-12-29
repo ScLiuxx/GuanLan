@@ -48,8 +48,8 @@ fun StockRow(
     onClick: (() -> Unit)? = null,
 ) {
     val finance = LocalFinanceColors.current
-    val upDownColor = changeColor(stock.changePct, finance)
     val watched = appState.market.watchlist.contains(stock.code)
+    val openDetail = remember(stock.code) { { appState.openDetail(stock.code) } }
 
     AppCard(
         modifier = modifier.fillMaxWidth().navTransitionSource(
@@ -60,7 +60,7 @@ fun StockRow(
         ),
         cornerRadius = 18.dp,
         insideMargin = PaddingValues(horizontal = 15.dp, vertical = 12.dp),
-        onClick = onClick ?: { appState.openDetail(stock.code) },
+        onClick = onClick ?: openDetail,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -83,94 +83,117 @@ fun StockRow(
                 Spacer(Modifier.width(6.dp))
             }
 
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stock.name,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    MarketTag(stock.market.shortLabel, stock.code)
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = extraInfo ?: "${stock.code} · ${stock.sector}",
-                    fontSize = 11.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TabularNums,
-                )
-            }
+            StockRowIdentity(stock = stock, extraInfo = extraInfo, modifier = Modifier.weight(1f))
 
             if (showSparkline) {
-                val realPending = appState.settings.useRealData && appState.market.realConnected && !appState.market.realIntradayLoaded.contains(stock.code)
-                val sparkPrices = remember(stock.points, realPending) {
-                    if (realPending) emptyList() else stock.points.takeLast(45).map { it.price }
-                }
-                val sparkColor = changeColor(stock.changePct, finance)
-                Sparkline(
-                    prices = sparkPrices,
-                    color = sparkColor,
-                    modifier = Modifier
-                        .width(52.dp)
-                        .height(26.dp),
-                )
-                Spacer(Modifier.width(8.dp))
+                StockRowSparkline(stock = stock, appState = appState, finance = finance)
             }
 
-            Column(
-                horizontalAlignment = Alignment.End,
-                modifier = Modifier.width(66.dp),
-            ) {
-                AnimatedNumText(
-                    text = stock.price.fixed(stock.decimals),
-                    numericValue = stock.price,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = upDownColor,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End,
-                    modifier = Modifier.padding(top = 2.dp),
-                ) {
-                    if (kotlin.math.abs(stock.changeAmount) > 1e-6) {
-                        Symbol(
-                            symbol = if (stock.changeAmount > 0) MiuixIcons.Symbol.Up else MiuixIcons.Symbol.Down,
-                            contentDescription = null,
-                            modifier = Modifier.size(9.dp),
-                            tint = upDownColor,
-                        )
-                        Spacer(Modifier.width(2.dp))
-                    }
-                    Text(
-                        text = formatSignedNum(stock.changeAmount, stock.decimals),
-                        fontSize = 11.sp,
-                        color = upDownColor,
-                        maxLines = 1,
-                        softWrap = false,
-                        textAlign = TextAlign.End,
-                        style = TabularNums,
-                    )
-                }
-            }
+            StockRowPrice(stock = stock, finance = finance)
 
             Spacer(Modifier.width(8.dp))
-            ChangePill(
-                changePct = stock.changePct,
-                modifier = Modifier.width(68.dp),
-                compact = true,
+            StockRowChangePill(stock = stock)
+        }
+    }
+}
+
+/** 左侧静态信息：只读取名称/代码/板块等不随行情 tick 变化的字段，可在行情刷新时跳过重组。 */
+@Composable
+private fun StockRowIdentity(stock: Stock, extraInfo: String?, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stock.name,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(6.dp))
+            MarketTag(stock.market.shortLabel, stock.code)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = extraInfo ?: "${stock.code} · ${stock.sector}",
+            fontSize = 11.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TabularNums,
+        )
+    }
+}
+
+@Composable
+private fun StockRowSparkline(stock: Stock, appState: AppState, finance: com.minglan.theme.FinanceColors) {
+    val realPending = appState.settings.useRealData && appState.market.realConnected && !appState.market.realIntradayLoaded.contains(stock.code)
+    val sparkPrices = remember(stock.points, realPending) {
+        if (realPending) emptyList() else stock.points.takeLast(45).map { it.price }
+    }
+    val sparkColor = changeColor(stock.changePct, finance)
+    Sparkline(
+        prices = sparkPrices,
+        color = sparkColor,
+        modifier = Modifier
+            .width(52.dp)
+            .height(26.dp),
+    )
+    Spacer(Modifier.width(8.dp))
+}
+
+@Composable
+private fun StockRowPrice(stock: Stock, finance: com.minglan.theme.FinanceColors) {
+    val upDownColor = changeColor(stock.changePct, finance)
+    Column(
+        horizontalAlignment = Alignment.End,
+        modifier = Modifier.width(66.dp),
+    ) {
+        AnimatedNumText(
+            text = stock.price.fixed(stock.decimals),
+            numericValue = stock.price,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = upDownColor,
+            textAlign = TextAlign.End,
+            modifier = Modifier.fillMaxWidth(),
+            animate = false,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End,
+            modifier = Modifier.padding(top = 2.dp),
+        ) {
+            if (kotlin.math.abs(stock.changeAmount) > 1e-6) {
+                Symbol(
+                    symbol = if (stock.changeAmount > 0) MiuixIcons.Symbol.Up else MiuixIcons.Symbol.Down,
+                    contentDescription = null,
+                    modifier = Modifier.size(9.dp),
+                    tint = upDownColor,
+                )
+                Spacer(Modifier.width(2.dp))
+            }
+            Text(
+                text = formatSignedNum(stock.changeAmount, stock.decimals),
+                fontSize = 11.sp,
+                color = upDownColor,
+                maxLines = 1,
+                softWrap = false,
+                textAlign = TextAlign.End,
+                style = TabularNums,
             )
         }
     }
+}
+
+@Composable
+private fun StockRowChangePill(stock: Stock) {
+    ChangePill(
+        changePct = stock.changePct,
+        modifier = Modifier.width(68.dp),
+        compact = true,
+    )
 }
 
 @Composable

@@ -592,7 +592,7 @@ fun GlobalOverlays(
                 insideMargin = PaddingValues(16.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("明澜智投 Pro v1.5.0 · Rust 动画管线 · 模拟交易终端", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface)
+                Text("明澜智投 Pro v1.6.0 · 极致流畅度优化 · 模拟交易终端", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "UI 与动效基于 Miuix 0.9.5-rc07（Glass 毛玻璃、GlassSearchOverlay 全屏搜索、PullToRefresh 下拉刷新、Badge 徽标、ScrollBar、Squircle 连续圆角、Folme 弹簧物理、miuix-nav 一镜到底、Variable Symbol 动态字重）· Compose Multiplatform（Android / Web Wasm）。\n行情来自腾讯财经公开接口（分时/日K/五档受免费源覆盖范围限制），交易撮合、持仓与资讯快讯为本地模拟，仅用于学习与模拟练习，不构成任何投资建议。",

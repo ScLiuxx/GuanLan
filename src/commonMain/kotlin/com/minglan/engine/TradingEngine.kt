@@ -376,7 +376,7 @@ class TradingEngine private constructor(
         while (intradayEquity.size < targetSize) {
             intradayEquity.add(intradayEquity.last())
         }
-        intradayEquity[intradayEquity.lastIndex] = eq
+        if (intradayEquity.last() != eq) intradayEquity[intradayEquity.lastIndex] = eq
         if (intradayEquity.size > 242) {
             while (intradayEquity.size > 242) intradayEquity.removeAt(0)
         }

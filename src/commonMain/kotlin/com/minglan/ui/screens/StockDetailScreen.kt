@@ -39,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
@@ -47,8 +49,8 @@ import androidx.compose.ui.unit.sp
 import com.minglan.model.Market
 import com.minglan.model.OrderSide
 import com.minglan.motion.MingLanMotion
+import com.minglan.motion.rememberRustAnimatedSpring
 import com.minglan.motion.rememberRustColor
-import com.minglan.motion.rememberRustFloat
 import com.minglan.state.AppState
 import com.minglan.theme.LocalFinanceColors
 import com.minglan.theme.changeColor
@@ -116,19 +118,6 @@ fun StockDetailScreen(
     var ma20On by remember(code) { mutableStateOf(false) }
 
     val watched = market.watchlist.contains(code)
-    val starWeight = rememberRustFloat(
-        if (watched) 680f else 330f,
-        MingLanMotion.GentleSpec,
-    )
-
-    val baseColor = changeColor(stock.changePct, finance)
-    val tickHighlight = remember { mutableStateOf(baseColor) }
-    LaunchedEffect(stock.price) {
-        tickHighlight.value = if (stock.lastTickDir >= 0) finance.up else finance.down
-        kotlinx.coroutines.delay(420)
-        tickHighlight.value = baseColor
-    }
-    val priceColor = rememberRustColor(tickHighlight.value, MingLanMotion.ColorStandardSpec)
     val realActive = appState.settings.useRealData && market.realConnected
 
     Column(
@@ -178,19 +167,11 @@ fun StockDetailScreen(
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(
+                WatchStarButton(
+                    watched = watched,
+                    finance = finance,
                     onClick = { appState.toggleWatch(code) },
-                    minWidth = 40.dp,
-                    minHeight = 40.dp,
-                ) {
-                    Symbol(
-                        symbol = if (watched) MiuixIcons.Symbol.FavoritesFill else MiuixIcons.Symbol.Favorites,
-                        contentDescription = if (watched) "移出自选" else "加入自选",
-                        modifier = Modifier.size(23.dp),
-                        weight = starWeight,
-                        tint = if (watched) finance.gold else MiuixTheme.colorScheme.onBackgroundVariant,
-                    )
-                }
+                )
                 val isDark = isAppInDarkTheme()
                 IconButton(
                     onClick = { appState.updateSettings { s -> s.copy(darkMode = if (isDark) 1 else 2) } },
@@ -221,67 +202,18 @@ fun StockDetailScreen(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column {
-                            AnimatedNumText(
-                                text = stock.price.fixed(stock.decimals),
-                                numericValue = stock.price,
-                                fontSize = 38.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = priceColor,
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = formatSignedNum(stock.changeAmount, stock.decimals),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = baseColor,
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                ChangePill(stock.changePct, compact = true)
-                            }
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                if (realActive) "腾讯行情 · ${stock.currency}" else "模拟行情 · ${stock.currency}",
-                                fontSize = 11.sp,
-                                color = if (realActive) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                            if (realActive) {
-                                Text("同步 ${market.lastRealSyncLabel}", fontSize = 10.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Text("量 ${formatQty(stock.volume, stock.isAshare)}", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface, style = TabularNums)
-                            Text("额 ${formatCompactCn(stock.amount)}", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, style = TabularNums)
-                        }
+                        DetailHeroPriceBlock(
+                            stock = stock,
+                            finance = finance,
+                        )
+                        DetailHeroRight(stock = stock, market = market, realActive = realActive)
                     }
                     Spacer(Modifier.height(14.dp))
                     HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
                     Spacer(Modifier.height(12.dp))
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        MetricCell("今开", stock.open.fixed(stock.decimals), valueColor = changeColor(stock.open - stock.prevClose, finance), modifier = Modifier.weight(1f))
-                        MetricCell("最高", stock.high.fixed(stock.decimals), valueColor = changeColor(stock.high - stock.prevClose, finance), modifier = Modifier.weight(1f))
-                        MetricCell("最低", stock.low.fixed(stock.decimals), valueColor = changeColor(stock.low - stock.prevClose, finance), modifier = Modifier.weight(1f), align = androidx.compose.ui.text.style.TextAlign.End)
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        MetricCell("昨收", stock.prevClose.fixed(stock.decimals), modifier = Modifier.weight(1f))
-                        if (stock.hasPriceLimit) {
-                            MetricCell("涨停", stock.limitUp.fixed(stock.decimals), valueColor = finance.up, modifier = Modifier.weight(1f))
-                            MetricCell("跌停", stock.limitDown.fixed(stock.decimals), valueColor = finance.down, modifier = Modifier.weight(1f), align = androidx.compose.ui.text.style.TextAlign.End)
-                        } else {
-                            MetricCell("换手率", "${stock.turnoverRate.fixed(2)}%", modifier = Modifier.weight(1f))
-                            MetricCell("振幅", "${stock.amplitudePct.fixed(2)}%", modifier = Modifier.weight(1f), align = androidx.compose.ui.text.style.TextAlign.End)
-                        }
-                    }
+                    DetailHeroMetrics(stock = stock, finance = finance)
                     Spacer(Modifier.height(16.dp))
-                    DayRangeIndicator(
-                        low = stock.low,
-                        high = stock.high,
-                        prevClose = stock.prevClose,
-                        price = stock.price,
-                        decimals = stock.decimals,
-                    )
+                    DayRangeIndicator(stock = stock)
                 }
             }
 
@@ -548,19 +480,124 @@ fun StockDetailScreen(
 }
 
 @Composable
-private fun DayRangeIndicator(
-    low: Double,
-    high: Double,
-    prevClose: Double,
-    price: Double,
-    decimals: Int,
+private fun WatchStarButton(
+    watched: Boolean,
+    finance: com.minglan.theme.FinanceColors,
+    onClick: () -> Unit,
 ) {
+    val starWeight = rememberRustAnimatedSpring(
+        if (watched) 680f else 330f,
+        MingLanMotion.GentleSpec,
+    )
+    IconButton(
+        onClick = onClick,
+        minWidth = 40.dp,
+        minHeight = 40.dp,
+    ) {
+        Symbol(
+            symbol = if (watched) MiuixIcons.Symbol.FavoritesFill else MiuixIcons.Symbol.Favorites,
+            contentDescription = if (watched) "移出自选" else "加入自选",
+            modifier = Modifier.size(23.dp),
+            weight = starWeight.value,
+            tint = if (watched) finance.gold else MiuixTheme.colorScheme.onBackgroundVariant,
+        )
+    }
+}
+
+/**
+ * 详情页主价格区独立成子组合：价格 tick 与高亮颜色弹簧只重组/重绘这一小块，
+ * 避免整个详情页（含图表、盘口、逐笔列表）随每次行情刷新一起重组。
+ */
+@Composable
+private fun DetailHeroPriceBlock(
+    stock: com.minglan.model.Stock,
+    finance: com.minglan.theme.FinanceColors,
+) {
+    val baseColor = changeColor(stock.changePct, finance)
+    Column {
+        AnimatedNumText(
+            text = stock.price.fixed(stock.decimals),
+            numericValue = stock.price,
+            fontSize = 38.sp,
+            fontWeight = FontWeight.Bold,
+            color = baseColor,
+            animate = false,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = formatSignedNum(stock.changeAmount, stock.decimals),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = baseColor,
+            )
+            Spacer(Modifier.width(10.dp))
+            ChangePill(stock.changePct, compact = true)
+        }
+    }
+}
+
+/** 详情页右侧成交量/成交额区：独立子组合，仅行情刷新时重组这一小块。 */
+@Composable
+private fun DetailHeroRight(
+    stock: com.minglan.model.Stock,
+    market: com.minglan.engine.MarketEngine,
+    realActive: Boolean,
+) {
+    Column(horizontalAlignment = Alignment.End) {
+        Text(
+            if (realActive) "腾讯行情 · ${stock.currency}" else "模拟行情 · ${stock.currency}",
+            fontSize = 11.sp,
+            color = if (realActive) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        if (realActive) {
+            Text("同步 ${market.lastRealSyncLabel}", fontSize = 10.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text("量 ${formatQty(stock.volume, stock.isAshare)}", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface, style = TabularNums)
+        Text("额 ${formatCompactCn(stock.amount)}", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, style = TabularNums)
+    }
+}
+
+/** 详情页六项指标区：独立子组合，避免每个 tick 重建整个 Hero 卡片。 */
+@Composable
+private fun DetailHeroMetrics(
+    stock: com.minglan.model.Stock,
+    finance: com.minglan.theme.FinanceColors,
+) {
+    Column {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            MetricCell("今开", stock.open.fixed(stock.decimals), valueColor = changeColor(stock.open - stock.prevClose, finance), modifier = Modifier.weight(1f))
+            MetricCell("最高", stock.high.fixed(stock.decimals), valueColor = changeColor(stock.high - stock.prevClose, finance), modifier = Modifier.weight(1f))
+            MetricCell("最低", stock.low.fixed(stock.decimals), valueColor = changeColor(stock.low - stock.prevClose, finance), modifier = Modifier.weight(1f), align = androidx.compose.ui.text.style.TextAlign.End)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            MetricCell("昨收", stock.prevClose.fixed(stock.decimals), modifier = Modifier.weight(1f))
+            if (stock.hasPriceLimit) {
+                MetricCell("涨停", stock.limitUp.fixed(stock.decimals), valueColor = finance.up, modifier = Modifier.weight(1f))
+                MetricCell("跌停", stock.limitDown.fixed(stock.decimals), valueColor = finance.down, modifier = Modifier.weight(1f), align = androidx.compose.ui.text.style.TextAlign.End)
+            } else {
+                MetricCell("换手率", "${stock.turnoverRate.fixed(2)}%", modifier = Modifier.weight(1f))
+                MetricCell("振幅", "${stock.amplitudePct.fixed(2)}%", modifier = Modifier.weight(1f), align = androidx.compose.ui.text.style.TextAlign.End)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayRangeIndicator(stock: com.minglan.model.Stock) {
     val finance = LocalFinanceColors.current
+    val low = stock.low
+    val high = stock.high
+    val prevClose = stock.prevClose
+    val price = stock.price
+    val decimals = stock.decimals
     val span = (high - low).takeIf { it > 1e-6 } ?: 1.0
     val posTarget = ((price - low) / span).coerceIn(0.0, 1.0).toFloat()
     val refTarget = ((prevClose - low) / span).coerceIn(0.0, 1.0).toFloat()
-    val pos = rememberRustFloat(posTarget, MingLanMotion.GaugeSpec)
-    val refPos = rememberRustFloat(refTarget, MingLanMotion.GaugeSpec)
+    val pos = posTarget
+    val refPos = refTarget
     val dotColor = changeColor(price - prevClose, finance)
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -579,7 +616,8 @@ private fun DayRangeIndicator(
             modifier = Modifier.fillMaxWidth().height(16.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            val travel = (maxWidth - 14.dp).coerceAtLeast(0.dp)
+            val travelPx = with(LocalDensity.current) { (maxWidth - 14.dp).coerceAtLeast(0.dp).toPx() }
+            val refTravelPx = travelPx + with(LocalDensity.current) { 12.dp.toPx() }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -594,17 +632,17 @@ private fun DayRangeIndicator(
             if (high > low && prevClose in low..high) {
                 Box(
                     modifier = Modifier
-                        .padding(start = ((travel + 12.dp) * refPos).coerceAtLeast(0.dp))
                         .width(2.dp)
                         .height(12.dp)
+                        .graphicsLayer { translationX = refTravelPx * refPos }
                         .clip(RoundedCornerShape(1.dp))
                         .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f)),
                 )
             }
             Box(
                 modifier = Modifier
-                    .padding(start = (travel * pos).coerceAtLeast(0.dp))
                     .size(14.dp)
+                    .graphicsLayer { translationX = travelPx * pos }
                     .clip(CircleShape)
                     .background(MiuixTheme.colorScheme.surfaceContainer)
                     .padding(2.5.dp)

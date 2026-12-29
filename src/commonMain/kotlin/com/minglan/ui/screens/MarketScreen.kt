@@ -1,5 +1,6 @@
 package com.minglan.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +25,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,16 +34,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minglan.model.Market
 import com.minglan.motion.MingLanMotion
-import com.minglan.motion.rememberRustColor
-import com.minglan.motion.rememberRustFloat
 import com.minglan.state.AppState
 import com.minglan.state.MainTab
 import com.minglan.state.PickerMode
@@ -105,9 +106,9 @@ fun MarketScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    // 排行仅在列表内容作用域读取：行情 tick 只触发 LazyColumn 条目刷新，不再让整页头部/指数/温度卡一起重组
+    // 排行仅在列表内容作用域读取：行情 tick 只触发列表与可见行刷新，不额外产生独立定时重排帧
     val rankingState = remember(market, marketFilter, sortIndex) {
-        derivedStateOf {
+        androidx.compose.runtime.derivedStateOf {
             val base = when (marketFilter) {
                 "沪A" -> market.stocks.values.filter { it.market == Market.SH }
                 "深A" -> market.stocks.values.filter { it.market == Market.SZ }
@@ -194,13 +195,14 @@ fun MarketScreen(
                             }
                         }
                     } else {
-                        items(filteredStocks, key = { it.code }) { stock ->
+                        items(filteredStocks, key = { it.code }, contentType = { "stock_row" }) { stock ->
                             StockRow(
                                 stock = stock,
                                 appState = appState,
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = MingLanMotion.Standard,
-                                    placementSpec = MingLanMotion.OffsetPlacement,
+                                    // 实时榜单按涨跌幅排序时每个 tick 都可能换位，禁用位移动画避免持续排布抖动
+                                    placementSpec = null,
                                     fadeOutSpec = MingLanMotion.Snappy,
                                 ),
                             )
@@ -271,15 +273,7 @@ private fun MarketTopBar(appState: AppState) {
                 )
             }
 
-            LiveStatusDot(active = market.liveEnabled)
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = if (realActive) market.lastRealSyncLabel else tradingTimeLabel(market.simMinute),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MiuixTheme.colorScheme.onBackground,
-                style = TabularNums,
-            )
+            MarketClock(appState = appState, realActive = realActive)
             Spacer(Modifier.width(4.dp))
             IconButton(
                 onClick = { appState.updateSettings { s -> s.copy(liveEnabled = !s.liveEnabled) } },
@@ -335,6 +329,21 @@ private fun MarketTopBar(appState: AppState) {
     }
 }
 
+/** 顶部状态点与交易时钟：独立子组合，tick 只重组这一小块而不重建整条顶栏。 */
+@Composable
+private fun MarketClock(appState: AppState, realActive: Boolean) {
+    val market = appState.market
+    LiveStatusDot(active = market.liveEnabled)
+    Spacer(Modifier.width(5.dp))
+    Text(
+        text = if (realActive) market.lastRealSyncLabel else tradingTimeLabel(market.simMinute),
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = MiuixTheme.colorScheme.onBackground,
+        style = TabularNums,
+    )
+}
+
 @Composable
 private fun MarketIndicesStrip(appState: AppState) {
     val market = appState.market
@@ -378,6 +387,7 @@ private fun MarketIndicesStrip(appState: AppState) {
                     fontWeight = FontWeight.Bold,
                     color = col,
                     modifier = Modifier.fillMaxWidth(),
+                    animate = false,
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(
@@ -410,8 +420,9 @@ private fun MarketBreadthCard(appState: AppState) {
     val downCount = aShareStocks.count { it.changePct < -0.0001 }
     val flatCount = aShareStocks.size - upCount - downCount
     val totalCount = aShareStocks.size.coerceAtLeast(1)
-    val upW = rememberRustFloat(upCount.toFloat() / totalCount, MingLanMotion.GaugeSpec)
-    val downW = rememberRustFloat(downCount.toFloat() / totalCount, MingLanMotion.GaugeSpec)
+    // 涨跌家数随 tick 高频变化，直接使用目标比例，避免数据刷新持续驱动弹簧帧循环
+    val upW = upCount.toFloat() / totalCount
+    val downW = downCount.toFloat() / totalCount
     val totalAmount = aShareStocks.sumOf { it.amount }
     val medianPct = remember(aShareStocks, market.tickCounter) {
         val sortedP = aShareStocks.map { it.changePct }.sorted()
@@ -436,14 +447,37 @@ private fun MarketBreadthCard(appState: AppState) {
             )
         }
         Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth().height(10.dp).clip(rememberSquircleShape(RoundedCornerShape(5.dp))),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        val barShape = rememberSquircleShape(RoundedCornerShape(5.dp))
+        val flatFraction = flatCount.toFloat() / totalCount
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(barShape)
+                .graphicsLayer(),
         ) {
-            // 仅绘制真实存在的分段，避免平盘为 0 时仍出现误导性的灰色小段
-            if (upCount > 0) Box(Modifier.weight(upW.coerceAtLeast(0.02f)).height(10.dp).background(finance.up))
-            if (flatCount > 0) Box(Modifier.weight((flatCount.toFloat() / totalCount).coerceAtLeast(0.02f)).height(10.dp).background(finance.flat.copy(alpha = 0.35f)))
-            if (downCount > 0) Box(Modifier.weight(downW.coerceAtLeast(0.02f)).height(10.dp).background(finance.down))
+            val u = upW.coerceAtLeast(0f)
+            val d = downW.coerceAtLeast(0f)
+            val f = if (flatCount > 0) flatFraction.coerceAtLeast(0.02f) else 0f
+            val gap = 2.dp.toPx()
+            val segments = (if (upCount > 0) 1 else 0) + (if (flatCount > 0) 1 else 0) + (if (downCount > 0) 1 else 0)
+            val usable = (size.width - gap * (segments - 1).coerceAtLeast(0)).coerceAtLeast(0f)
+            val sum = (u + d + f).coerceAtLeast(0.0001f)
+            var x = 0f
+            if (upCount > 0) {
+                val w = usable * u / sum
+                drawRect(finance.up, Offset(x, 0f), Size(w, size.height))
+                x += w + gap
+            }
+            if (flatCount > 0) {
+                val w = usable * f / sum
+                drawRect(finance.flat.copy(alpha = 0.35f), Offset(x, 0f), Size(w, size.height))
+                x += w + gap
+            }
+            if (downCount > 0) {
+                val w = usable * d / sum
+                drawRect(finance.down, Offset(x, 0f), Size(w, size.height))
+            }
         }
         Spacer(Modifier.height(12.dp))
         val limitColor = when {
@@ -494,10 +528,8 @@ private fun MarketSectorGrid(appState: AppState) {
                     rowItems.forEach { s ->
                         val intensity = (abs(s.changePct) / 3.2).coerceIn(0.12, 0.92).toFloat()
                         val baseCol = if (s.changePct >= 0) finance.up else finance.down
-                        val sectorBg = rememberRustColor(
-                            baseCol.copy(alpha = intensity * (if (isDark) 0.55f else 0.46f)),
-                            MingLanMotion.ColorGentleSpec,
-                        )
+                        // 板块热力色随行情 tick 连续变化，直接使用目标色避免颜色弹簧永不停机地逐帧重组
+                        val sectorBg = baseCol.copy(alpha = intensity * (if (isDark) 0.55f else 0.46f))
                         // 浅色模式色块为浅底，统一使用深色文字与加深强调色保证对比度；深色模式高热度切换白字
                         val solidText = isDark && intensity > 0.42f
                         val accentText = when {
@@ -530,6 +562,7 @@ private fun MarketSectorGrid(appState: AppState) {
                                 fontSize = 21.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = accentText,
+                                animate = false,
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(

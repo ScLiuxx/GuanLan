@@ -30,10 +30,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -41,7 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minglan.motion.MingLanMotion
-import com.minglan.motion.rememberRustFloat
+import com.minglan.motion.rememberRustAnimatedSpring
 import com.minglan.motion.rememberRustSpring
 import com.minglan.state.AppState
 import com.minglan.theme.LocalFinanceColors
@@ -234,7 +236,7 @@ private fun NewsFeedContent(appState: AppState, contentPadding: PaddingValues) {
             AppCard(
                 modifier = Modifier.animateItem(
                     fadeInSpec = MingLanMotion.Standard,
-                    placementSpec = MingLanMotion.OffsetPlacement,
+                    placementSpec = null,
                     fadeOutSpec = MingLanMotion.Snappy,
                 ),
                 // 仅当快讯关联板块时可点击跳转筛选，避免无动作卡片出现按压反馈
@@ -427,7 +429,7 @@ private fun ScreenerContent(appState: AppState, contentPadding: PaddingValues) {
                     extraInfo = "PE ${if (s.pe == 0.0) "亏损" else s.pe.fixed(1)} · 换手 ${s.turnoverRate.fixed(1)}%",
                     modifier = Modifier.animateItem(
                         fadeInSpec = MingLanMotion.Standard,
-                        placementSpec = MingLanMotion.OffsetPlacement,
+                        placementSpec = null,
                         fadeOutSpec = MingLanMotion.Snappy,
                     ),
                 )
@@ -533,7 +535,7 @@ private fun ReviewContent(appState: AppState, contentPadding: PaddingValues) {
                         Box(modifier = Modifier.size(124.dp), contentAlignment = Alignment.Center) {
                             val ringTrackColor = MiuixTheme.colorScheme.secondaryContainer
                             val ringActiveColor = if (totalScore >= 70) finance.up else if (totalScore >= 50) MiuixTheme.colorScheme.primary else finance.gold
-                            Canvas(modifier = Modifier.fillMaxSize()) {
+                            Canvas(modifier = Modifier.fillMaxSize().graphicsLayer()) {
                                 val stroke = 10.dp.toPx()
                                 val inset = stroke / 2 + 2.dp.toPx()
                                 val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
@@ -631,18 +633,26 @@ private fun ReviewContent(appState: AppState, contentPadding: PaddingValues) {
 
 @Composable
 private fun DimensionBar(label: String, value: Float, color: Color) {
-    val animated = rememberRustFloat(value.coerceIn(0f, 1f), MingLanMotion.GaugeSpec)
+    val target = value.coerceIn(0f, 1f)
+    val trackColor = MiuixTheme.colorScheme.secondaryContainer
     Column {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceSecondary)
-            Text("${(animated * 100).toInt()}%", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = color)
+            Text("${(target * 100).toInt()}%", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = color)
         }
         Spacer(Modifier.height(6.dp))
-        LinearProgressIndicator(
-            progress = animated,
-            modifier = Modifier.fillMaxWidth(),
-            colors = ProgressIndicatorDefaults.progressIndicatorColors(foregroundColor = color),
-            height = 6.dp,
-        )
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .graphicsLayer(),
+        ) {
+            val r = CornerRadius(size.height / 2f, size.height / 2f)
+            drawRoundRect(color = trackColor, cornerRadius = r)
+            val w = size.width * target
+            if (w > 0f) {
+                drawRoundRect(color = color, size = Size(w, size.height), cornerRadius = r)
+            }
+        }
     }
 }

@@ -29,6 +29,29 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
+/** 单次分配替换列表末尾元素，避免 dropLast + plus 产生两次列表拷贝。 */
+internal fun <T> replaceLastItem(list: List<T>, item: T): List<T> {
+    if (list.isEmpty()) return listOf(item)
+    val out = ArrayList<T>(list.size)
+    out.addAll(list.subList(0, list.size - 1))
+    out.add(item)
+    return out
+}
+
+/** 单次分配追加元素并在超出上限时丢弃最旧项。 */
+internal fun <T> appendCapped(list: List<T>, item: T, cap: Int): List<T> {
+    if (list.size < cap) {
+        val out = ArrayList<T>(list.size + 1)
+        out.addAll(list)
+        out.add(item)
+        return out
+    }
+    val out = ArrayList<T>(cap)
+    out.addAll(list.subList(list.size - cap + 1, list.size))
+    out.add(item)
+    return out
+}
+
 data class SectorSummary(
     val name: String,
     val changePct: Double,
@@ -44,7 +67,8 @@ class MarketEngine {
     val watchlist = mutableStateListOf<String>()
     val indices = mutableStateListOf<IndexQuote>()
     val newsFeed = mutableStateListOf<NewsItem>()
-    val sectorDrift = mutableStateMapOf<String, Double>()
+    // 纯引擎内部漂移量，不被 UI 观察：使用普通 HashMap，避免每个 tick 写入快照状态
+    val sectorDrift = HashMap<String, Double>()
     val ticksFeed = mutableStateMapOf<String, List<TradingTick>>()
 
     var simMinute by mutableIntStateOf(72)
@@ -67,7 +91,34 @@ class MarketEngine {
     var calendarD by mutableIntStateOf(29)
     var onAutoNextDay: (() -> Unit)? = null
 
+    /** 当前详情页正在查看的标的：仅它需要逐 tick 维护日K/逐笔流，避免全市场 50 只标的高频重建列表。 */
+    var chartFocusCode: String? = null
+
+    fun focusChart(code: String?) {
+        chartFocusCode = code
+        if (code != null) {
+            val s = stocks[code] ?: return
+            val last = s.daily.lastOrNull() ?: return
+            s.daily = s.daily.dropLast(1) + last.copy(
+                close = s.price,
+                high = max(last.high, s.price),
+                low = if (last.low > 0) min(last.low, s.price) else s.price,
+                volume = s.volume,
+            )
+        }
+    }
+
     private var newsSeq = 1000L
+    private var cachedLabelMinute = -1
+    private var cachedLabelValue = ""
+
+    private fun labelFor(minute: Int): String {
+        if (minute != cachedLabelMinute) {
+            cachedLabelMinute = minute
+            cachedLabelValue = tradingTimeLabel(minute)
+        }
+        return cachedLabelValue
+    }
     private val random = Random(20261229)
     private val newsPool = listOf(
         NewsItem(1, "09:45", "工信部召开人工智能与算力产业推进会，部署新一代智算集群建设", "会议强调加快国产高端芯片与高速光模块规模化商用，智算基础设施补贴政策有望年内落地。", "人工智能", 1, true),
@@ -516,12 +567,13 @@ class MarketEngine {
             next = next.coerceIn(stock.limitDown, stock.limitUp)
         }
         next = next.coerceAtLeast(stock.tickSize)
-        stock.lastTickDir = when {
+        val dir = when {
             next > old + 1e-9 -> 1
             next < old - 1e-9 -> -1
             else -> 0
         }
-        stock.price = next
+        if (stock.lastTickDir != dir) stock.lastTickDir = dir
+        if (stock.price != next) stock.price = next
         if (next > stock.high) stock.high = next
         if (next < stock.low) stock.low = next
         val v = (stock.floatCapYi * 1e8 / next * 0.000042 * (0.3 + random.nextDouble(1.4)) * recordVolumeFactor)
@@ -533,21 +585,22 @@ class MarketEngine {
         val pts = stock.points
         if (pts.isNotEmpty()) {
             val avgPrice = (stock.amount / stock.volume.coerceAtLeast(1.0)).roundTo(stock.decimals)
-            val newPoint = PricePoint(curMin, tradingTimeLabel(curMin), next, avgPrice, v * 0.55)
+            val newPoint = PricePoint(curMin, labelFor(curMin), next, avgPrice, v * 0.55)
             stock.points = if (pts.last().minuteIndex >= curMin) {
-                pts.dropLast(1) + newPoint
+                replaceLastItem(pts, newPoint)
             } else {
-                (pts + newPoint).takeLast(242)
+                appendCapped(pts, newPoint, 242)
             }
         }
-        if (stock.daily.isNotEmpty()) {
+        // 日K只服务详情页图表：仅当前聚焦标的逐 tick 更新，其余标的在打开详情时由 focusChart 补正
+        if (stock.code == chartFocusCode && stock.daily.isNotEmpty()) {
             val last = stock.daily.last()
-            stock.daily = stock.daily.dropLast(1) + last.copy(
+            stock.daily = replaceLastItem(stock.daily, last.copy(
                 close = next,
                 high = max(last.high, next),
                 low = min(last.low, next),
                 volume = stock.volume,
-            )
+            ))
         }
     }
 
@@ -565,6 +618,11 @@ class MarketEngine {
             sectorDrift[k] = (sectorDrift[k] ?: 0.0) * 0.975 + wave
         }
 
+        // 单次遍历完成个股更新并按市场累计涨跌幅，替代指数循环内 8 次全市场 filter/map
+        var shSum = 0.0; var shCount = 0
+        var szSum = 0.0; var szCount = 0
+        var hkSum = 0.0; var hkCount = 0
+        var usSum = 0.0; var usCount = 0
         for (s in stocks.values) {
             s.newsBias *= 0.92
             val sectorMove = sectorDrift[s.sector] ?: 0.0
@@ -573,40 +631,59 @@ class MarketEngine {
             val reversion = (s.prevClose - s.price) / s.prevClose * 0.006
             val shock = sectorMove * 0.22 + s.newsBias * 0.16 + noise + reversion
             updateStockPrice(s, s.price * shock)
+            val pct = s.changePct
+            when (s.market) {
+                Market.SH -> { shSum += pct; shCount++ }
+                Market.SZ -> { szSum += pct; szCount++ }
+                Market.HK -> { hkSum += pct; hkCount++ }
+                Market.US -> { usSum += pct; usCount++ }
+            }
         }
+        val shAvg = if (shCount > 0) shSum / shCount else 0.0
+        val szAvg = if (szCount > 0) szSum / szCount else 0.0
+        val hkAvg = if (hkCount > 0) hkSum / hkCount else 0.0
+        val usAvg = if (usCount > 0) usSum / usCount else 0.0
+        val minuteText = labelFor(simMinute)
 
         for ((idx, iq) in indices.withIndex()) {
-            val pool = stocks.values.filter {
-                when (idx) {
-                    0, 3 -> it.market == Market.SH
-                    1, 2 -> it.market == Market.SZ
-                    4, 5 -> it.market == Market.HK
-                    else -> it.market == Market.US
-                }
+            val avgPct = when (idx) {
+                0, 3 -> shAvg
+                1, 2 -> szAvg
+                4, 5 -> hkAvg
+                else -> usAvg
             }
-            val avgPct = if (pool.isNotEmpty()) pool.map { it.changePct }.average() else 0.0
             val prev = iq.price
             val targetDelta = iq.prevClose * (avgPct / 100.0 * 0.015 + (random.nextDouble() - 0.5) * 0.0005)
             val next = (prev + targetDelta).coerceAtLeast(1.0).roundTo(2)
-            iq.price = next
+            if (iq.price != next) iq.price = next
             val lastPts = iq.points
             if (lastPts.isNotEmpty()) {
-                val newP = lastPts.last().copy(minuteIndex = simMinute, label = tradingTimeLabel(simMinute), price = next)
-                iq.points = if (lastPts.last().minuteIndex >= simMinute) lastPts.dropLast(1) + newP else (lastPts + newP).takeLast(242)
+                val newP = lastPts.last().copy(minuteIndex = simMinute, label = minuteText, price = next)
+                iq.points = if (lastPts.last().minuteIndex >= simMinute) replaceLastItem(lastPts, newP) else appendCapped(lastPts, newP, 242)
             }
         }
 
-        // Append live tick-by-tick stream for a subset to keep it lively
-        val sample = stocks.values.shuffled(random).take(10)
-        for (s in sample) {
-            val dir = if (s.lastTickDir != 0) s.lastTickDir else if (random.nextBoolean()) 1 else -1
-            val tickObj = TradingTick(
-                time = tradingTimeLabel(simMinute),
-                price = s.price,
-                volume = (random.nextInt(1, 60) * if (s.isAshare) 100 else 20).coerceAtLeast(1),
-                direction = dir,
-            )
-            ticksFeed[s.code] = listOf(tickObj) + (ticksFeed[s.code] ?: emptyList()).take(24)
+        // 逐笔成交流只在详情页可见：仅维护当前聚焦标的，避免每 tick 重建 10 份列表
+        val focusCode = chartFocusCode
+        if (focusCode != null) {
+            val s = stocks[focusCode]
+            if (s != null) {
+                val dir = if (s.lastTickDir != 0) s.lastTickDir else if (random.nextBoolean()) 1 else -1
+                val tickObj = TradingTick(
+                    time = minuteText,
+                    price = s.price,
+                    volume = (random.nextInt(1, 60) * if (s.isAshare) 100 else 20).coerceAtLeast(1),
+                    direction = dir,
+                )
+                val oldTicks = ticksFeed[s.code]
+                val nextTicks = ArrayList<TradingTick>(25)
+                nextTicks.add(tickObj)
+                if (oldTicks != null) {
+                    val keep = min(24, oldTicks.size)
+                    for (i in 0 until keep) nextTicks.add(oldTicks[i])
+                }
+                ticksFeed[s.code] = nextTicks
+            }
         }
 
         if (tickCounter % 12L == 0L) {
@@ -686,7 +763,7 @@ class MarketEngine {
             s.turnoverRate = 0.0
             s.newsBias = 0.0
             s.points = listOf(PricePoint(0, tradingTimeLabel(0), oldClose, oldClose, 0.0))
-            s.daily = (s.daily.dropLast(1) + completedCandle).takeLast(119) + listOf(
+            s.daily = appendCapped(s.daily.dropLast(1), completedCandle, 119) + listOf(
                 Candle("今日", oldClose, oldClose, oldClose, oldClose, 0.0)
             )
             ticksFeed[s.code] = emptyList()

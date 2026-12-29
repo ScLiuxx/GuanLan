@@ -16,9 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,6 +96,8 @@ val TabularNums: TextStyle = TextStyle(fontFeatureSettings = "tnum")
  * 单一 Text + graphicsLayer 驱动，不再为每一行创建 AnimatedContent 子组合与双层文本；
  * 动画在绘制阶段完成，不触发额外重组。
  */
+private class NumTextTrack(var text: String, var value: Double)
+
 @Composable
 fun AnimatedNumText(
     text: String,
@@ -106,20 +107,40 @@ fun AnimatedNumText(
     modifier: Modifier = Modifier,
     fontWeight: FontWeight = FontWeight.Bold,
     textAlign: TextAlign? = null,
+    animate: Boolean = true,
 ) {
+    // 高频行情列表关闭逐值弹簧：直接渲染单一 Text，不占用 Rust 槽位也不启动帧循环
+    if (!animate) {
+        Text(
+            text = text,
+            color = color,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = textAlign,
+            style = TabularNums,
+            modifier = modifier,
+        )
+        return
+    }
     val progress = rememberRustSpring(1f)
     val direction = remember { mutableIntStateOf(0) }
-    var lastText by remember { mutableStateOf(text) }
-    var lastValue by remember { mutableDoubleStateOf(numericValue) }
-    LaunchedEffect(text) {
-        if (text != lastText) {
-            direction.intValue = if (numericValue >= lastValue) 1 else -1
-            lastText = text
-            lastValue = numericValue
-            progress.snapTo(0f)
-            progress.animateTo(1f, MingLanMotion.StandardSpec)
+    // 用普通对象记录上次文本，避免每次 tick 都重启 LaunchedEffect 协程并额外写入快照状态
+    val track = remember { NumTextTrack(text, numericValue) }
+    SideEffect {
+        if (text != track.text) {
+            direction.intValue = if (numericValue >= track.value) 1 else -1
+            track.text = text
+            track.value = numericValue
+            if (animate) {
+                progress.snapTo(0f)
+                progress.animateTo(1f, MingLanMotion.StandardSpec)
+            } else {
+                progress.snapTo(1f)
+            }
         } else {
-            lastValue = numericValue
+            track.value = numericValue
         }
     }
     Text(
@@ -181,16 +202,15 @@ fun TagPill(
     backgroundColor: Color = color.copy(alpha = if (LocalFinanceColors.current.isDark) 0.18f else 0.1f),
     fontSize: Int = 10,
 ) {
-    val animFg = rememberRustColor(color, MingLanMotion.ColorStandardSpec)
-    val animBg = rememberRustColor(backgroundColor, MingLanMotion.ColorStandardSpec)
+    // 标签配色随语义即时切换，无需为每个标签常驻 Rust 颜色弹簧槽位（列表/逐笔场景标签数量多）
     Box(
         modifier = modifier
             .clip(rememberSquircleShape(RoundedCornerShape(6.dp)))
-            .background(animBg)
+            .background(backgroundColor)
             .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = text, color = animFg, fontSize = fontSize.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+        Text(text = text, color = color, fontSize = fontSize.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
 
@@ -218,7 +238,7 @@ fun LiveStatusDot(
     val activeColor = if (active) LocalFinanceColors.current.down else color
     // 呼吸透明度由 Rust 引擎计算（1.0 ↔ 0.35），仅在绘制阶段读取，避免每个状态点独立持有无限动画并逐帧重组
     val breath = LocalBreathAlpha.current
-    Canvas(modifier = modifier.size(8.dp)) {
+    Canvas(modifier = modifier.size(8.dp).graphicsLayer()) {
         val center = Offset(size.width / 2f, size.height / 2f)
         if (active) {
             val alpha = breath?.value ?: 1f
@@ -255,10 +275,9 @@ fun MetricCell(
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(4.dp))
-        val animatedValueColor = rememberRustColor(valueColor, MingLanMotion.ColorStandardSpec)
         Text(
             text = value,
-            color = animatedValueColor,
+            color = valueColor,
             fontSize = valueSize.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,

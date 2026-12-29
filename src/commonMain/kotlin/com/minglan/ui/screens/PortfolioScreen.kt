@@ -30,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,7 +42,6 @@ import com.minglan.model.OrderSide
 import com.minglan.model.OrderType
 import com.minglan.model.Position
 import com.minglan.motion.MingLanMotion
-import com.minglan.motion.rememberRustFloat
 import com.minglan.nav.AppRoute
 import com.minglan.state.AppState
 import com.minglan.theme.LocalFinanceColors
@@ -148,7 +149,7 @@ fun PortfolioScreen(
                         position = pos,
                         modifier = Modifier.animateItem(
                             fadeInSpec = MingLanMotion.Standard,
-                            placementSpec = MingLanMotion.OffsetPlacement,
+                            placementSpec = null,
                             fadeOutSpec = MingLanMotion.Snappy,
                         ),
                     )
@@ -280,7 +281,8 @@ private fun PortfolioHeroCard(appState: AppState) {
                 }
                 Spacer(Modifier.height(12.dp))
                 val posRatioTarget = if (equity > 0) (mktVal / equity).coerceIn(0.0, 1.0) else 0.0
-                val posRatio = rememberRustFloat(posRatioTarget.toFloat(), MingLanMotion.GaugeSpec)
+                // 持仓占比随行情 tick 变化，直接映射到图层缩放，避免数据刷新驱动弹簧帧循环
+                val posRatio = posRatioTarget.toFloat()
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -298,14 +300,19 @@ private fun PortfolioHeroCard(appState: AppState) {
                         style = TabularNums,
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(rememberSquircleShape(RoundedCornerShape(3.dp))).background(Color.White.copy(alpha = 0.16f)),
+                val barShape = rememberSquircleShape(RoundedCornerShape(3.dp))
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(barShape).background(Color.White.copy(alpha = 0.16f)),
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(posRatio)
+                            .fillMaxWidth()
                             .height(6.dp)
-                            .clip(rememberSquircleShape(RoundedCornerShape(3.dp)))
+                            .graphicsLayer {
+                                scaleX = posRatio.coerceIn(0f, 1f)
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                            }
+                            .clip(barShape)
                             .background(Color.White.copy(alpha = 0.92f)),
                     )
                 }

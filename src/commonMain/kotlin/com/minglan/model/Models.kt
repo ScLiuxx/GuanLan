@@ -1,5 +1,6 @@
 package com.minglan.model
 
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -176,6 +177,7 @@ data class FeeBreakdown(
     val total: Double get() = commission + stampDuty + transferFee
 }
 
+@Stable
 class Stock(
     val code: String,
     val symbol: String,
@@ -242,6 +244,7 @@ class Stock(
     }
 }
 
+@Stable
 class IndexQuote(
     val id: String,
     val name: String,
