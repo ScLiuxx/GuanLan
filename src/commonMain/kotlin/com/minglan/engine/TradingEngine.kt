@@ -639,8 +639,13 @@ class TradingEngine private constructor(
             return engine
         }
 
-        fun fromSnapshot(snap: AccountSnapshot, market: MarketEngine, prices: Map<String, Double> = emptyMap()): TradingEngine {
-            market.restorePricesAndClock(snap.simMinute, snap.dayIndex, prices)
+        fun fromSnapshot(
+            snap: AccountSnapshot,
+            market: MarketEngine,
+            prices: Map<String, Double> = emptyMap(),
+            restoreSavedPrices: Boolean = true,
+        ): TradingEngine {
+            market.restorePricesAndClock(snap.simMinute, snap.dayIndex, if (restoreSavedPrices) prices else emptyMap())
             market.calendarY = snap.calendarY
             market.calendarM = snap.calendarM
             market.calendarD = snap.calendarD

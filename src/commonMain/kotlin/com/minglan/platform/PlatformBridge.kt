@@ -5,4 +5,6 @@ expect object PlatformBridge {
     fun loadLocal(key: String): String?
     fun downloadTextFile(fileName: String, content: String): String
     fun finishLoadingOverlay()
+    suspend fun httpGetString(url: String, gbk: Boolean = false, timeoutMs: Int = 10000): String?
+    fun currentTimeLabel(): String
 }

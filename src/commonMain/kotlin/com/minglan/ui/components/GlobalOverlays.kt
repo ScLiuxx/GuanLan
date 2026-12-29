@@ -4,9 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.minglan.model.Market
 import com.minglan.model.OrderSide
 import com.minglan.model.OrderType
 import com.minglan.state.AppState
@@ -51,9 +50,11 @@ import com.minglan.util.formatCny
 import com.minglan.util.formatPct
 import com.minglan.util.tradingTimeLabel
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
@@ -198,64 +199,65 @@ fun GlobalOverlays(
             ) {
                 items(filtered, key = { it.code }) { s ->
                     val watched = market.watchlist.contains(s.code)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(rememberSquircleShape(RoundedCornerShape(12.dp)))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) {
-                                when (mode) {
-                                    PickerMode.MANAGE_WATCHLIST -> appState.toggleWatch(s.code)
-                                    PickerMode.SELECT_FOR_TRADE -> {
-                                        if (appState.pickerSourceQuick) {
-                                            val req = appState.quickTradeRequest
-                                            appState.updateQuickTrade(
-                                                code = s.code,
-                                                side = req?.side ?: OrderSide.BUY,
-                                                price = null,
-                                                type = req?.type ?: OrderType.LIMIT,
-                                            )
-                                        } else {
-                                            appState.fillTradeTicket(s.code, appState.lastTradeSide)
-                                        }
-                                        appState.pickerMode = null
+                    Surface(
+                        onClick = {
+                            when (mode) {
+                                PickerMode.MANAGE_WATCHLIST -> appState.toggleWatch(s.code)
+                                PickerMode.SELECT_FOR_TRADE -> {
+                                    if (appState.pickerSourceQuick) {
+                                        val req = appState.quickTradeRequest
+                                        appState.updateQuickTrade(
+                                            code = s.code,
+                                            side = req?.side ?: OrderSide.BUY,
+                                            price = null,
+                                            type = req?.type ?: OrderType.LIMIT,
+                                        )
+                                    } else {
+                                        appState.fillTradeTicket(s.code, appState.lastTradeSide)
                                     }
-                                    PickerMode.SELECT_DETAIL -> {
-                                        appState.pickerMode = null
-                                        appState.openDetail(s.code)
-                                    }
+                                    appState.pickerMode = null
+                                }
+                                PickerMode.SELECT_DETAIL -> {
+                                    appState.pickerMode = null
+                                    appState.openDetail(s.code)
                                 }
                             }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = rememberSquircleShape(RoundedCornerShape(12.dp)),
+                        color = Color.Transparent,
+                        shadowElevation = 0.dp,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(s.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Spacer(Modifier.width(6.dp))
-                                MarketTag(s.market.shortLabel, s.code)
-                            }
-                            Spacer(Modifier.height(3.dp))
-                            Text("${s.code} · ${s.sector}", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(s.price.fixed(s.decimals), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = changeColor(s.changePct, finance))
-                            Text(formatPct(s.changePct), fontSize = 11.sp, color = changeColor(s.changePct, finance))
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        IconButton(
-                            onClick = { appState.toggleWatch(s.code) },
-                            minWidth = 32.dp,
-                            minHeight = 32.dp,
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Symbol(
-                                symbol = if (watched) MiuixIcons.Symbol.FavoritesFill else MiuixIcons.Symbol.Favorites,
-                                contentDescription = if (watched) "移出自选" else "加入自选",
-                                modifier = Modifier.size(19.dp),
-                                tint = if (watched) finance.gold else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(s.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Spacer(Modifier.width(6.dp))
+                                    MarketTag(s.market.shortLabel, s.code)
+                                }
+                                Spacer(Modifier.height(3.dp))
+                                Text("${s.code} · ${s.sector}", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(s.price.fixed(s.decimals), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = changeColor(s.changePct, finance))
+                                Text(formatPct(s.changePct), fontSize = 11.sp, color = changeColor(s.changePct, finance))
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            IconButton(
+                                onClick = { appState.toggleWatch(s.code) },
+                                minWidth = 32.dp,
+                                minHeight = 32.dp,
+                            ) {
+                                Symbol(
+                                    symbol = if (watched) MiuixIcons.Symbol.FavoritesFill else MiuixIcons.Symbol.Favorites,
+                                    contentDescription = if (watched) "移出自选" else "加入自选",
+                                    modifier = Modifier.size(19.dp),
+                                    tint = if (watched) finance.gold else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
                         }
                     }
                 }
@@ -287,10 +289,34 @@ fun GlobalOverlays(
                             fontWeight = FontWeight.Medium,
                         )
                     }
-                    Text("更新时间 ${tradingTimeLabel(market.simMinute)}", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(
+                        if (appState.settings.useRealData && market.realConnected) "同步于 ${market.lastRealSyncLabel}" else "更新时间 ${tradingTimeLabel(market.simMinute)}",
+                        fontSize = 12.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
                 }
                 Spacer(Modifier.height(14.dp))
-                IntradayChart(points = iq.points, prevClose = iq.prevClose, decimals = 2)
+                if (appState.settings.useRealData && market.realConnected && !market.realIntradayLoaded.contains(iq.id)) {
+                    Box(modifier = Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
+                        Text("正在从腾讯财经同步指数分时…", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    }
+                } else {
+                    IntradayChart(
+                        points = iq.points,
+                        prevClose = iq.prevClose,
+                        decimals = 2,
+                        midLabel = when (iq.market) {
+                            Market.HK -> "12:00/13:00"
+                            Market.US -> "12:45 ET"
+                            else -> "11:30/13:00"
+                        },
+                        endLabel = when (iq.market) {
+                            Market.HK -> "16:00"
+                            Market.US -> "16:00 ET"
+                            else -> "15:00"
+                        },
+                    )
+                }
             }
         }
     }
@@ -338,20 +364,26 @@ fun GlobalOverlays(
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         SeedColorOptions.forEachIndexed { idx, (name, color) ->
                             val selected = s.seedColorIndex == idx
-                            val dotSize by animateFloatAsState(if (selected) 34f else 28f, label = "seedDot")
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .border(
-                                        border = if (selected) BorderStroke(2.5.dp, MiuixTheme.colorScheme.primary) else BorderStroke(1.dp, Color.Transparent),
-                                        shape = CircleShape,
-                                    )
-                                    .padding(3.dp)
-                                    .clip(CircleShape)
-                                    .background(color)
-                                    .clickable { appState.updateSettings { it.copy(seedColorIndex = idx) } },
-                            )
+                            Surface(
+                                onClick = { appState.updateSettings { it.copy(seedColorIndex = idx) } },
+                                modifier = Modifier.size(38.dp),
+                                shape = CircleShape,
+                                color = Color.Transparent,
+                                shadowElevation = 0.dp,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .border(
+                                            border = if (selected) BorderStroke(2.5.dp, MiuixTheme.colorScheme.primary) else BorderStroke(1.dp, Color.Transparent),
+                                            shape = CircleShape,
+                                        )
+                                        .padding(4.dp)
+                                        .clip(CircleShape)
+                                        .background(color),
+                                )
+                            }
                         }
                     }
                 }
@@ -372,20 +404,42 @@ fun GlobalOverlays(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 SwitchPreference(
-                    checked = s.liveEnabled,
-                    onCheckedChange = { v -> appState.updateSettings { it.copy(liveEnabled = v) } },
-                    title = "实时行情推送",
-                    summary = "关闭后行情停止跳动，便于静态复盘",
+                    checked = s.useRealData,
+                    onCheckedChange = { v -> appState.updateSettings { it.copy(useRealData = v) } },
+                    title = "真实行情数据（腾讯财经）",
+                    summary = "接入腾讯公开接口的真实报价、分时、五档与日K；交易撮合仍为本地模拟盘。网络不可达时自动回退模拟行情",
                     insideMargin = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
                 )
                 HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
-                OverlayDropdownPreference(
-                    items = listOf("标准（1.4 秒/笔）", "快速（0.7 秒/笔）", "极速（0.3 秒/笔）"),
-                    selectedIndex = s.speedIndex.coerceIn(0, 2),
-                    title = "行情刷新速度",
-                    onSelectedIndexChange = { idx -> appState.updateSettings { it.copy(speedIndex = idx) } },
+                if (s.useRealData) {
+                    val statusSummary = when {
+                        market.realConnected -> "${market.realStatusText} · 更新于 ${market.lastRealSyncLabel}"
+                        else -> market.realStatusText
+                    }
+                    BasicComponent(
+                        title = "行情源状态",
+                        summary = statusSummary,
+                        insideMargin = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
+                    )
+                    HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
+                }
+                SwitchPreference(
+                    checked = s.liveEnabled,
+                    onCheckedChange = { v -> appState.updateSettings { it.copy(liveEnabled = v) } },
+                    title = "实时行情推送",
+                    summary = "关闭后暂停行情刷新，便于静态复盘",
                     insideMargin = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
                 )
+                if (!s.useRealData) {
+                    HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
+                    OverlayDropdownPreference(
+                        items = listOf("标准（1.4 秒/笔）", "快速（0.7 秒/笔）", "极速（0.3 秒/笔）"),
+                        selectedIndex = s.speedIndex.coerceIn(0, 2),
+                        title = "模拟行情刷新速度",
+                        onSelectedIndexChange = { idx -> appState.updateSettings { it.copy(speedIndex = idx) } },
+                        insideMargin = PaddingValues(horizontal = 6.dp, vertical = 12.dp),
+                    )
+                }
                 HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
                 SwitchPreference(
                     checked = s.showSparklines,
@@ -471,7 +525,7 @@ fun GlobalOverlays(
                 Text("明澜智投 Pro · 模拟交易终端", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "UI 与动效基于 Miuix 0.9.5-rc07（Glass 毛玻璃、Squircle 连续圆角、Folme 弹簧物理动画、Variable Symbol 动态字重）· Compose Multiplatform (Web / Wasm)。\n所有行情、盘口、新闻均为本地算法模拟，仅用于学习与模拟交易练习，不构成任何投资建议。",
+                    "UI 与动效基于 Miuix 0.9.5-rc07（Glass 毛玻璃、Squircle 连续圆角、Folme 弹簧物理、miuix-nav 一镜到底、Variable Symbol 动态字重）· Compose Multiplatform（Android / Web Wasm）。\n行情来自腾讯财经公开接口（分时/日K/五档受免费源覆盖范围限制），交易撮合、持仓与资讯快讯为本地模拟，仅用于学习与模拟练习，不构成任何投资建议。",
                     fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     lineHeight = 18.sp,

@@ -157,6 +157,7 @@ data class AppSettingsData(
     val showSparklines: Boolean = true,
     val showCandleMA: Boolean = true,
     val predictiveBack: Boolean = true,
+    val useRealData: Boolean = true,
 )
 
 data class OrderResult(

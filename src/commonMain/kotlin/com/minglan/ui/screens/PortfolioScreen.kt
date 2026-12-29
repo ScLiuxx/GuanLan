@@ -174,7 +174,7 @@ fun PortfolioScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
+                                        .clip(rememberSquircleShape(RoundedCornerShape(6.dp)))
                                         .background(Color.White.copy(alpha = 0.18f))
                                         .padding(horizontal = 7.dp, vertical = 2.dp),
                                 ) {
@@ -209,7 +209,7 @@ fun PortfolioScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(rememberSquircleShape(RoundedCornerShape(14.dp)))
                                     .background(Color.White.copy(alpha = 0.12f))
                                     .padding(horizontal = 12.dp, vertical = 12.dp),
                             ) {

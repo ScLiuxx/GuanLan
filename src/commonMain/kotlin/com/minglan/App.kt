@@ -104,13 +104,22 @@ fun MingLanApp(textStyles: TextStyles = MiuixTheme.textStyles) {
             }
         }
 
-        // 模拟行情驱动循环
+        // 腾讯真实行情轮询循环（与下方撮合循环并行）
+        LaunchedEffect(Unit) {
+            appState.runRealDataLoop()
+        }
+
+        // 行情驱动与模拟撮合循环：真实模式仅按真实价格撮合限价单与更新净值，不注入随机价格
         LaunchedEffect(Unit) {
             while (true) {
                 val s = appState.settings
                 delay(when (s.speedIndex) { 1 -> 700L; 2 -> 300L; else -> 1400L })
                 if (appState.settings.liveEnabled) {
-                    appState.doTick()
+                    if (appState.settings.useRealData && appState.market.realConnected) {
+                        appState.doRealMarketTick()
+                    } else {
+                        appState.doTick()
+                    }
                 }
             }
         }
@@ -210,7 +219,7 @@ fun MingLanApp(textStyles: TextStyles = MiuixTheme.textStyles) {
                                     targetState = appState.currentTab,
                                     transitionSpec = {
                                         (fadeIn(GlassMotion.springOf(1f, 0.25f)) + scaleIn(initialScale = 0.985f, animationSpec = GlassMotion.springOf(1f, 0.3f))) togetherWith
-                                            (fadeOut(tween(130)))
+                                            (fadeOut(GlassMotion.springOf(1f, 0.18f)))
                                     },
                                     modifier = Modifier.fillMaxSize(),
                                     label = "mainTabSwitch",

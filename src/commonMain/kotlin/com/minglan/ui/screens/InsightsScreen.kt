@@ -153,7 +153,11 @@ private fun NewsFeedContent(appState: AppState, contentPadding: PaddingValues) {
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "推送模拟突发消息，引擎会对对应行业板块施加瞬时价格冲击并持续传导余波，可在行情页观察板块与个股联动。",
+                    if (appState.settings.useRealData && market.realConnected) {
+                        "当前已接入腾讯真实行情：推送消息仅加入资讯流供复盘参考，不会篡改真实股价；关闭真实行情后可体验价格冲击模拟。"
+                    } else {
+                        "推送模拟突发消息，引擎会对对应行业板块施加瞬时价格冲击并持续传导余波，可在行情页观察板块与个股联动。"
+                    },
                     fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     lineHeight = 18.sp,

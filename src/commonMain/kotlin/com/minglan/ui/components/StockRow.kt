@@ -104,7 +104,8 @@ fun StockRow(
             }
 
             if (showSparkline) {
-                val sparkPrices = stock.points.takeLast(45).map { it.price }
+                val realPending = appState.settings.useRealData && appState.market.realConnected && !appState.market.realIntradayLoaded.contains(stock.code)
+                val sparkPrices = if (realPending) emptyList() else stock.points.takeLast(45).map { it.price }
                 val sparkColor = changeColor(stock.changePct, finance)
                 Sparkline(
                     prices = sparkPrices,

@@ -1,6 +1,51 @@
 package com.minglan.platform
 
 import kotlinx.browser.localStorage
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+
+@OptIn(ExperimentalWasmJsInterop::class)
+@JsFun(
+    """
+    function httpGetTextBridge(url, gbk, timeoutMs, onOk, onErr) {
+        try {
+            var sig = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(timeoutMs) : undefined;
+            fetch(url, { credentials: 'omit', signal: sig })
+                .then(function(r) {
+                    if (!r.ok) { onErr('http ' + r.status); return null; }
+                    return r.arrayBuffer();
+                })
+                .then(function(buf) {
+                    if (buf === null) return;
+                    try {
+                        var dec = new TextDecoder(gbk ? 'gbk' : 'utf-8');
+                        onOk(dec.decode(new Uint8Array(buf)));
+                    } catch (e) { onErr(String(e)); }
+                })
+                .catch(function(e) { onErr(String(e)); });
+        } catch (e) { onErr(String(e)); }
+    }
+    """
+)
+private external fun httpGetTextBridge(
+    url: String,
+    gbk: Boolean,
+    timeoutMs: Int,
+    onOk: (String) -> Unit,
+    onErr: (String) -> Unit,
+)
+
+@OptIn(ExperimentalWasmJsInterop::class)
+@JsFun(
+    """
+    function localClockLabelBridge() {
+        var d = new Date();
+        var p = function(n) { return (n < 10 ? '0' : '') + n; };
+        return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+    }
+    """
+)
+private external fun localClockLabelBridge(): String
 
 @OptIn(ExperimentalWasmJsInterop::class)
 @JsFun(
@@ -47,4 +92,21 @@ actual object PlatformBridge {
     actual fun finishLoadingOverlay() {
         runCatching { finishLoadingJs() }
     }
+
+    @OptIn(ExperimentalWasmJsInterop::class)
+    actual suspend fun httpGetString(url: String, gbk: Boolean, timeoutMs: Int): String? = suspendCancellableCoroutine { cont ->
+        runCatching {
+            httpGetTextBridge(
+                url,
+                gbk,
+                timeoutMs,
+                { ok -> if (cont.isActive) cont.resume(ok) },
+                { _ -> if (cont.isActive) cont.resume(null) },
+            )
+        }.onFailure {
+            if (cont.isActive) cont.resume(null)
+        }
+    }
+
+    actual fun currentTimeLabel(): String = runCatching { localClockLabelBridge() }.getOrDefault("--:--:--")
 }

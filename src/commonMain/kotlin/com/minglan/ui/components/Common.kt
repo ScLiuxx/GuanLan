@@ -7,8 +7,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +44,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.squircle.rememberSquircleShape
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
@@ -275,21 +274,24 @@ fun FilterChip(
 ) {
     val targetBg = if (selected) accentColor else MiuixTheme.colorScheme.surfaceContainerHigh
     val targetFg = if (selected) Color.White else MiuixTheme.colorScheme.onSurfaceSecondary
-    val bg by animateColorAsState(targetBg, animationSpec = tween(220), label = "chipBg")
-    val fg by animateColorAsState(targetFg, animationSpec = tween(220), label = "chipFg")
-    Box(
-        modifier = modifier
-            .clip(rememberSquircleShape(RoundedCornerShape(10.dp)))
-            .background(bg)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 13.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center,
+    val bg by animateColorAsState(targetBg, animationSpec = GlassMotion.springOf(damping = 0.92f, response = 0.3f), label = "chipBg")
+    val fg by animateColorAsState(targetFg, animationSpec = GlassMotion.springOf(damping = 0.92f, response = 0.3f), label = "chipFg")
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        cornerRadius = 10.dp,
+        minWidth = 0.dp,
+        minHeight = 32.dp,
+        insideMargin = PaddingValues(horizontal = 13.dp, vertical = 6.dp),
+        colors = ButtonDefaults.buttonColors(color = bg, contentColor = fg),
     ) {
-        Text(text = label, color = fg, fontSize = fontSize.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+        Text(
+            text = label,
+            color = fg,
+            fontSize = fontSize.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+        )
     }
 }
 

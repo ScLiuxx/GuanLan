@@ -1,7 +1,6 @@
 package com.minglan.ui.screens
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.minglan.model.Market
 import com.minglan.model.OrderSide
 import com.minglan.state.AppState
 import com.minglan.theme.LocalFinanceColors
@@ -47,11 +46,11 @@ import com.minglan.util.formatSignedNum
 import com.minglan.ui.components.AppCard
 import com.minglan.ui.components.CandlestickChart
 import com.minglan.ui.components.ChangePill
-import com.minglan.ui.components.DepthOrderBook
 import com.minglan.ui.components.FilterChip
 import com.minglan.ui.components.IntradayChart
 import com.minglan.ui.components.MarketTag
 import com.minglan.ui.components.MetricCell
+import com.minglan.ui.components.RealAwareOrderBook
 import com.minglan.ui.components.TagPill
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.basic.Button
@@ -109,7 +108,8 @@ fun StockDetailScreen(
         kotlinx.coroutines.delay(420)
         tickHighlight.value = baseColor
     }
-    val priceColor by animateColorAsState(tickHighlight.value, tween(360), label = "priceFlash")
+    val priceColor by animateColorAsState(tickHighlight.value, GlassMotion.springOf(0.92f, 0.36f), label = "priceFlash")
+    val realActive = appState.settings.useRealData && market.realConnected
 
     Column(
         modifier = Modifier
@@ -206,7 +206,14 @@ fun StockDetailScreen(
                             }
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("币种 ${stock.currency}", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            Text(
+                                if (realActive) "腾讯行情 · ${stock.currency}" else "模拟行情 · ${stock.currency}",
+                                fontSize = 11.sp,
+                                color = if (realActive) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            if (realActive) {
+                                Text("同步 ${market.lastRealSyncLabel}", fontSize = 10.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            }
                             Spacer(Modifier.height(6.dp))
                             Text("量 ${formatQty(stock.volume, stock.isAshare)}", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface)
                             Text("额 ${formatCompactCn(stock.amount)}", fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -246,19 +253,41 @@ fun StockDetailScreen(
                     )
                     Spacer(Modifier.height(12.dp))
                     when (chartTab) {
-                        0 -> IntradayChart(
-                            points = stock.points,
-                            prevClose = stock.prevClose,
-                            decimals = stock.decimals,
-                        )
+                        0 -> {
+                            if (realActive && !market.realIntradayLoaded.contains(stock.code)) {
+                                ChartPlaceholder("正在从腾讯财经同步真实分时走势…")
+                            } else {
+                                IntradayChart(
+                                    points = stock.points,
+                                    prevClose = stock.prevClose,
+                                    decimals = stock.decimals,
+                                    midLabel = when (stock.market) {
+                                        Market.HK -> "12:00/13:00"
+                                        Market.US -> "12:45 ET"
+                                        else -> "11:30/13:00"
+                                    },
+                                    endLabel = when (stock.market) {
+                                        Market.HK -> "16:00"
+                                        Market.US -> "16:00 ET"
+                                        else -> "15:00"
+                                    },
+                                )
+                            }
+                        }
                         1 -> {
-                            val five = market.fiveDaySeries(stock)
-                            IntradayChart(
-                                points = five,
-                                prevClose = stock.fiveDay.firstOrNull()?.price ?: stock.prevClose,
-                                decimals = stock.decimals,
-                                domainMaxMinute = 1204f,
-                            )
+                            when {
+                                realActive && stock.market == Market.US -> ChartPlaceholder("美股免费公开接口不提供历史五日分钟序列，可在「分时」或「日K」查看真实行情")
+                                realActive && !market.realFiveDayLoaded.contains(stock.code) -> ChartPlaceholder("正在从腾讯财经同步真实五日分时…")
+                                else -> {
+                                    val five = market.fiveDaySeries(stock)
+                                    IntradayChart(
+                                        points = five,
+                                        prevClose = stock.fiveDay.firstOrNull()?.price ?: stock.prevClose,
+                                        decimals = stock.decimals,
+                                        domainMaxMinute = 1204f,
+                                    )
+                                }
+                            }
                         }
                         2, 3 -> {
                             Row(
@@ -269,14 +298,18 @@ fun StockDetailScreen(
                                 FilterChip("MA10", ma10On, { ma10On = !ma10On }, accentColor = finance.ma10, fontSize = 11)
                                 FilterChip("MA20", ma20On, { ma20On = !ma20On }, accentColor = finance.ma20, fontSize = 11)
                             }
-                            CandlestickChart(
-                                candles = if (chartTab == 2) stock.daily else market.weeklyCandles(stock, 5),
-                                decimals = stock.decimals,
-                                showMA5 = ma5On,
-                                showMA10 = ma10On,
-                                showMA20 = ma20On,
-                                visibleCount = if (chartTab == 2) 60 else 28,
-                            )
+                            if (realActive && !market.realKlineLoaded.contains(stock.code)) {
+                                ChartPlaceholder("正在从腾讯财经同步真实K线数据…")
+                            } else {
+                                CandlestickChart(
+                                    candles = if (chartTab == 2) stock.daily else market.weeklyCandles(stock, 5),
+                                    decimals = stock.decimals,
+                                    showMA5 = ma5On,
+                                    showMA10 = ma10On,
+                                    showMA20 = ma20On,
+                                    visibleCount = if (chartTab == 2) 60 else 28,
+                                )
+                            }
                         }
                     }
                 }
@@ -293,11 +326,10 @@ fun StockDetailScreen(
             when (subTab) {
                 0 -> item(key = "orderbook") {
                     AppCard {
-                        val book = market.orderBook(stock)
-                        DepthOrderBook(
+                        RealAwareOrderBook(
                             stock = stock,
-                            bids = book.first,
-                            asks = book.second,
+                            market = market,
+                            realEnabled = appState.settings.useRealData,
                             onPriceClick = { price ->
                                 appState.openQuickTrade(stock.code, OrderSide.BUY, price)
                             },
@@ -305,43 +337,56 @@ fun StockDetailScreen(
                     }
                 }
                 1 -> {
-                    val ticks = market.ticksFeed[stock.code].orEmpty()
-                    if (ticks.isEmpty()) {
-                        item(key = "ticks_empty") {
+                    if (realActive) {
+                        item(key = "ticks_real_hint") {
                             AppCard {
-                                Text("开盘竞价结束后生成逐笔成交明细，当前时段 ${stock.open.fixed(stock.decimals)}", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                Text(
+                                    "免费公开行情接口不提供逐笔成交流（需 Level-2 授权）。当前最新价、分时走势、日K/周K与五档盘口均来自腾讯财经真实行情；如需体验模拟逐笔推送，可在右上角设置中关闭「真实行情数据」。",
+                                    fontSize = 13.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    lineHeight = 19.sp,
+                                )
                             }
                         }
                     } else {
-                        item(key = "ticks_card") {
-                            AppCard(insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
-                                ticks.take(24).forEachIndexed { idx, t ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(t.time, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.width(52.dp))
-                                        Text(
-                                            t.price.fixed(stock.decimals),
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (t.direction > 0) finance.up else finance.down,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        TagPill(
-                                            text = if (t.direction > 0) "主动买" else "主动卖",
-                                            color = if (t.direction > 0) finance.up else finance.down,
-                                        )
-                                        Text(
-                                            if (stock.isAshare) "${t.volume / 100}手" else "${t.volume}股",
-                                            fontSize = 12.sp,
-                                            color = MiuixTheme.colorScheme.onSurfaceSecondary,
-                                            modifier = Modifier.width(58.dp),
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                                        )
-                                    }
-                                    if (idx != ticks.take(24).lastIndex) {
-                                        HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
+                        val ticks = market.ticksFeed[stock.code].orEmpty()
+                        if (ticks.isEmpty()) {
+                            item(key = "ticks_empty") {
+                                AppCard {
+                                    Text("开盘竞价结束后生成逐笔成交明细，当前时段 ${stock.open.fixed(stock.decimals)}", fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                }
+                            }
+                        } else {
+                            item(key = "ticks_card") {
+                                AppCard(insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
+                                    ticks.take(24).forEachIndexed { idx, t ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(t.time, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.width(52.dp))
+                                            Text(
+                                                t.price.fixed(stock.decimals),
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (t.direction > 0) finance.up else finance.down,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            TagPill(
+                                                text = if (t.direction > 0) "主动买" else "主动卖",
+                                                color = if (t.direction > 0) finance.up else finance.down,
+                                            )
+                                            Text(
+                                                if (stock.isAshare) "${t.volume / 100}手" else "${t.volume}股",
+                                                fontSize = 12.sp,
+                                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                                modifier = Modifier.width(58.dp),
+                                                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                            )
+                                        }
+                                        if (idx != ticks.take(24).lastIndex) {
+                                            HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
+                                        }
                                     }
                                 }
                             }
@@ -437,6 +482,22 @@ fun StockDetailScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ChartPlaceholder(text: String) {
+    Box(
+        modifier = Modifier.fillMaxWidth().height(212.dp).padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            fontSize = 13.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            lineHeight = 20.sp,
+        )
     }
 }
 

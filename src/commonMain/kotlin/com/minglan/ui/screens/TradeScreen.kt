@@ -1,6 +1,7 @@
 package com.minglan.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minglan.model.OrderSide
+import com.minglan.nav.AppRoute
 import com.minglan.model.OrderStatus
 import com.minglan.model.OrderType
 import com.minglan.state.AppState
@@ -43,10 +45,10 @@ import com.minglan.util.formatCny
 import com.minglan.util.formatPct
 import com.minglan.util.tradingTimeLabel
 import com.minglan.ui.components.AppCard
-import com.minglan.ui.components.DepthOrderBook
 import com.minglan.ui.components.EmptyState
 import com.minglan.ui.components.MetricCell
 import com.minglan.ui.components.OrderTicketPanel
+import com.minglan.ui.components.RealAwareOrderBook
 import com.minglan.ui.components.StockOrderRecordRowContent
 import com.minglan.ui.components.TagPill
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -62,8 +64,10 @@ import top.yukonga.miuix.kmp.icon.symbol.BankCard
 import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.icon.symbol.Hide
 import top.yukonga.miuix.kmp.icon.symbol.Show
+import top.yukonga.miuix.kmp.nav.transition.navTransitionSource
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 @Composable
 fun TradeScreen(
@@ -179,11 +183,10 @@ fun TradeScreen(
                                         color = MiuixTheme.colorScheme.onSurface,
                                         modifier = Modifier.padding(bottom = 8.dp),
                                     )
-                                    val book = market.orderBook(selectedStock)
-                                    DepthOrderBook(
+                                    RealAwareOrderBook(
                                         stock = selectedStock,
-                                        bids = book.first,
-                                        asks = book.second,
+                                        market = market,
+                                        realEnabled = appState.settings.useRealData,
                                         onPriceClick = { p ->
                                             prefillPrice = p
                                             prefillType = OrderType.LIMIT
@@ -227,11 +230,10 @@ fun TradeScreen(
                                 color = MiuixTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(bottom = 8.dp),
                             )
-                            val book = market.orderBook(selectedStock)
-                            DepthOrderBook(
+                            RealAwareOrderBook(
                                 stock = selectedStock,
-                                bids = book.first,
-                                asks = book.second,
+                                market = market,
+                                realEnabled = appState.settings.useRealData,
                                 onPriceClick = { p ->
                                     prefillPrice = p
                                     prefillType = OrderType.LIMIT
@@ -280,7 +282,16 @@ fun TradeScreen(
                                         val sideCol = if (t.side == OrderSide.BUY) finance.up else finance.down
                                         Column(
                                             modifier = Modifier.fillMaxWidth()
-                                                .clickable { appState.openDetail(t.code) }
+                                                .navTransitionSource(
+                                                    route = AppRoute.StockDetail(t.code),
+                                                    cornerRadius = 14.dp,
+                                                    containerColor = MiuixTheme.colorScheme.surfaceContainer,
+                                                    sourceKey = "trade_${t.id}",
+                                                )
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = remember { SinkFeedback(sinkAmount = 0.985f) },
+                                                ) { appState.openDetail(t.code) }
                                                 .padding(vertical = 11.dp),
                                         ) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -352,7 +363,16 @@ fun TradeScreen(
                                             statusColor = statusColor,
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clickable { appState.openDetail(o.code) },
+                                                .navTransitionSource(
+                                                    route = AppRoute.StockDetail(o.code),
+                                                    cornerRadius = 14.dp,
+                                                    containerColor = MiuixTheme.colorScheme.surfaceContainer,
+                                                    sourceKey = "order_${o.id}",
+                                                )
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = remember { SinkFeedback(sinkAmount = 0.985f) },
+                                                ) { appState.openDetail(o.code) },
                                             trailing = if (o.status == OrderStatus.PENDING) {
                                                 {
                                                     TextButton(

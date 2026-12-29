@@ -6,6 +6,14 @@ import android.os.Environment
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.Charset
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Volatile
 private var appContext: Context? = null
@@ -56,4 +64,27 @@ actual object PlatformBridge {
     }
 
     actual fun finishLoadingOverlay() = Unit
+
+    actual suspend fun httpGetString(url: String, gbk: Boolean, timeoutMs: Int): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            try {
+                conn.requestMethod = "GET"
+                conn.connectTimeout = timeoutMs
+                conn.readTimeout = timeoutMs
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36")
+                conn.setRequestProperty("Accept", "*/*")
+                if (conn.responseCode != HttpURLConnection.HTTP_OK) return@runCatching null
+                val bytes = conn.inputStream.use { it.readBytes() }
+                String(bytes, if (gbk) Charset.forName("GBK") else Charsets.UTF_8)
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    actual fun currentTimeLabel(): String = runCatching {
+        SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+    }.getOrDefault("--:--:--")
 }

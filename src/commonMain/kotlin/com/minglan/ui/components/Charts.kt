@@ -48,6 +48,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.minglan.engine.MarketEngine
 import com.minglan.model.Candle
 import com.minglan.model.EquityPoint
 import com.minglan.model.OrderBookLevel
@@ -66,6 +67,7 @@ import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.squircle.rememberSquircleShape
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 private fun minuteToFraction(minuteIndex: Int, domainMax: Float): Float {
     return (minuteIndex.toFloat() / domainMax).coerceIn(0f, 1f)
@@ -79,6 +81,8 @@ fun IntradayChart(
     decimals: Int = 2,
     domainMaxMinute: Float = 241f,
     showLegend: Boolean = true,
+    midLabel: String = "11:30/13:00",
+    endLabel: String = "15:00",
 ) {
     val finance = LocalFinanceColors.current
     val textMeasurer = rememberTextMeasurer()
@@ -218,7 +222,7 @@ fun IntradayChart(
             val bottomLabels: List<Pair<Float, String>> = if (domainMaxMinute > 300f) {
                 listOf(0.1f to "前4日", 0.3f to "前3日", 0.5f to "前2日", 0.7f to "昨日", 0.9f to "今日")
             } else {
-                listOf(0.0f to "09:30", 0.5f to "11:30/13:00", 1.0f to "15:00")
+                listOf(0.0f to "09:30", 0.5f to midLabel, 1.0f to endLabel)
             }
             bottomLabels.forEach { (frac, txt) ->
                 val layout = textMeasurer.measure(txt, labelStyle)
@@ -768,6 +772,7 @@ fun DepthOrderBook(
     bids: List<OrderBookLevel>,
     asks: List<OrderBookLevel>,
     modifier: Modifier = Modifier,
+    isReal: Boolean = false,
     onPriceClick: (Double) -> Unit = {},
 ) {
     val finance = LocalFinanceColors.current
@@ -776,8 +781,10 @@ fun DepthOrderBook(
 
     Column(modifier = modifier.fillMaxWidth()) {
         // 卖五 -> 卖一
-        asks.take(5).reversed().forEachIndexed { idx, level ->
-            val label = "卖${cnNums.getOrElse(4 - idx) { (5 - idx).toString() }}"
+        val askList = asks.take(5)
+        askList.asReversed().forEachIndexed { idx, level ->
+            val levelNo = (askList.size - idx).coerceIn(1, 5)
+            val label = "卖${cnNums[levelNo - 1]}"
             val barColor = finance.downSoft
             OrderBookRow(
                 label = label,
@@ -831,10 +838,61 @@ fun DepthOrderBook(
         }
 
         Text(
-            text = "点击任意档位价格可带入交易委托价 · 五档盘口为实时模拟挂单深度",
+            text = if (isReal) "腾讯真实五档盘口 · 点击档位价格带入交易委托价" else "点击任意档位价格可带入交易委托价 · 五档盘口为模拟挂单深度",
             fontSize = 11.sp,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.padding(top = 10.dp),
+        )
+    }
+}
+
+@Composable
+fun RealAwareOrderBook(
+    stock: Stock,
+    market: MarketEngine,
+    realEnabled: Boolean,
+    onPriceClick: (Double) -> Unit = {},
+) {
+    val finance = LocalFinanceColors.current
+    val realActive = realEnabled && market.realConnected
+    if (realActive) {
+        val realBook = market.realOrderBook[stock.code]
+        if (realBook != null && (realBook.first.isNotEmpty() || realBook.second.isNotEmpty())) {
+            DepthOrderBook(
+                stock = stock,
+                bids = realBook.first,
+                asks = realBook.second,
+                isReal = true,
+                onPriceClick = onPriceClick,
+            )
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(stock.price.fixed(stock.decimals), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = changeColor(stock.changePct, finance))
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = if (realBook == null) {
+                        "正在同步腾讯五档盘口…"
+                    } else {
+                        "当前非交易时段或该市场免费接口未推送五档挂单量（A股盘中返回完整五档，港股收盘后五档挂单量为 0）"
+                    },
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+            }
+        }
+    } else {
+        val book = market.orderBook(stock)
+        DepthOrderBook(
+            stock = stock,
+            bids = book.first,
+            asks = book.second,
+            isReal = false,
+            onPriceClick = onPriceClick,
         )
     }
 }
@@ -863,7 +921,7 @@ private fun OrderBookRow(
             .height(34.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+                indication = remember { SinkFeedback(sinkAmount = 0.985f) },
                 onClick = onClick,
             ),
         contentAlignment = Alignment.CenterStart,

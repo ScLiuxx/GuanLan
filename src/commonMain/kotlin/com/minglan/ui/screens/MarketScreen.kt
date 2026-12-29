@@ -114,8 +114,9 @@ fun MarketScreen(
     val downCount = aShareStocks.count { it.changePct < -0.0001 }
     val flatCount = aShareStocks.size - upCount - downCount
     val totalCount = aShareStocks.size.coerceAtLeast(1)
-    val upW by animateFloatAsState(upCount.toFloat() / totalCount, label = "upW")
-    val downW by animateFloatAsState(downCount.toFloat() / totalCount, label = "downW")
+    val upW by animateFloatAsState(upCount.toFloat() / totalCount, animationSpec = top.yukonga.miuix.kmp.glass.GlassMotion.springOf(1f, 0.45f), label = "upW")
+    val downW by animateFloatAsState(downCount.toFloat() / totalCount, animationSpec = top.yukonga.miuix.kmp.glass.GlassMotion.springOf(1f, 0.45f), label = "downW")
+    val realActive = appState.settings.useRealData && market.realConnected
     val totalAmount = aShareStocks.sumOf { it.amount }
     val limitUpCount = aShareStocks.count { it.price >= it.limitUp - 0.005 }
     val limitDownCount = aShareStocks.count { it.price <= it.limitDown + 0.005 }
@@ -153,11 +154,16 @@ fun MarketScreen(
                             Text("明澜智投", fontSize = if (compactTop) 19.sp else 21.sp, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onBackground, maxLines = 1)
                             if (!compactTop) {
                                 Spacer(Modifier.width(8.dp))
-                                TagPill(text = "PRO 模拟盘", color = MiuixTheme.colorScheme.primary)
+                                TagPill(text = if (realActive) "腾讯真实行情" else "PRO 模拟盘", color = MiuixTheme.colorScheme.primary)
                             }
                         }
                         Text(
-                            text = if (compactTop) "模拟盘 · 第 ${market.dayIndex} 交易日" else "MINGLAN PRO  ·  ${formatTradeDate(market.calendarY, market.calendarM, market.calendarD)}  ·  第 ${market.dayIndex} 交易日",
+                            text = when {
+                                realActive && compactTop -> "腾讯行情 · 更新于 ${market.lastRealSyncLabel}"
+                                realActive -> "MINGLAN PRO · 腾讯财经行情 · 同步 ${market.lastRealSyncLabel} · 模拟撮合"
+                                compactTop -> "模拟盘 · 第 ${market.dayIndex} 交易日"
+                                else -> "MINGLAN PRO  ·  ${formatTradeDate(market.calendarY, market.calendarM, market.calendarD)}  ·  第 ${market.dayIndex} 交易日"
+                            },
                             fontSize = 11.sp,
                             color = MiuixTheme.colorScheme.onBackgroundVariant,
                             maxLines = 1,
@@ -167,8 +173,8 @@ fun MarketScreen(
                     LiveStatusDot(active = market.liveEnabled)
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        text = tradingTimeLabel(market.simMinute),
-                        fontSize = 14.sp,
+                        text = if (realActive) market.lastRealSyncLabel else tradingTimeLabel(market.simMinute),
+                        fontSize = if (realActive && !compactTop) 12.sp else 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MiuixTheme.colorScheme.onBackground,
                     )
@@ -259,7 +265,7 @@ fun MarketScreen(
                             }
                             Spacer(Modifier.height(6.dp))
                             Sparkline(
-                                prices = idx.points.takeLast(40).map { it.price },
+                                prices = if (realActive && !market.realIntradayLoaded.contains(idx.id)) emptyList() else idx.points.takeLast(40).map { it.price },
                                 color = col,
                                 modifier = Modifier.fillMaxWidth().height(22.dp),
                             )
@@ -271,7 +277,7 @@ fun MarketScreen(
             item(key = "breadth") {
                 AppCard(insideMargin = PaddingValues(16.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("市场温度 · A股全景", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface)
+                        Text("市场温度 · A股样本（${aShareStocks.size}只）", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface)
                         val mood = when {
                             upCount.toFloat() / totalCount > 0.62f -> "强势普涨"
                             upCount.toFloat() / totalCount > 0.50f -> "震荡偏强"
@@ -303,7 +309,7 @@ fun MarketScreen(
                     Spacer(Modifier.height(12.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
-                            "A股模拟样本成交额 ${formatCompactCn(totalAmount)}",
+                            if (realActive) "A股样本实时成交额 ${formatCompactCn(totalAmount)}" else "A股模拟样本成交额 ${formatCompactCn(totalAmount)}",
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )

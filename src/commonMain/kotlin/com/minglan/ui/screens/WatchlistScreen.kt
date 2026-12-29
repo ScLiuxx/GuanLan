@@ -195,7 +195,11 @@ fun WatchlistScreen(
             item(key = "bottom_hint") {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "行情数据由本地多因子随机过程引擎模拟生成，不构成任何投资建议",
+                    if (appState.settings.useRealData && market.realConnected) {
+                        "行情来自腾讯财经公开接口，交易为本地模拟撮合（非实盘），不构成任何投资建议"
+                    } else {
+                        "行情数据由本地多因子随机过程引擎模拟生成，不构成任何投资建议"
+                    },
                     fontSize = 11.sp,
                     color = MiuixTheme.colorScheme.onBackgroundVariant,
                     modifier = Modifier.fillMaxWidth(),

@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.minglan.data.TencentDataSource
 import com.minglan.engine.MarketEngine
 import com.minglan.engine.TradingEngine
 import com.minglan.model.AccountSnapshot
@@ -14,6 +15,10 @@ import com.minglan.model.OrderSide
 import com.minglan.model.OrderType
 import com.minglan.platform.PlatformBridge
 import com.minglan.util.formatTradeDate
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
@@ -84,6 +89,9 @@ class AppState private constructor(
 
     private var ticketSeq = 1L
     private var saveTickCounter = 0
+    private var realWarmupDone = false
+    private var lastRealDetailCode: String? = null
+    private var lastDetailSyncCycle = -1000
 
     val json = Json {
         ignoreUnknownKeys = true
@@ -176,9 +184,118 @@ class AppState private constructor(
         if (saveTickCounter % 8 == 0) save()
     }
 
+    fun doRealMarketTick() {
+        val filled = trading.onMarketTick(market, settings.tPlusOne)
+        for (o in filled.take(2)) {
+            val s = market.stocks[o.code]
+            notify("限价委托成交：${o.side.label} ${s?.name ?: o.code} ${o.filledQty}股 @ ${o.avgFillPrice}")
+        }
+        if (filled.size > 2) notify("另有 ${filled.size - 2} 笔挂单同步成交")
+        saveTickCounter++
+        if (saveTickCounter % 20 == 0) save()
+    }
+
+    /**
+     * 腾讯真实行情轮询循环（每 3 秒批量刷新全市场报价，每 15 秒刷新当前详情分时，K线/五日按需同步）。
+     * 连续失败 3 次自动回退本地模拟，并在后续轮询中尝试自动恢复真实连接。
+     */
+    suspend fun runRealDataLoop() = coroutineScope {
+        var cycle = 0
+        var failStreak = 0
+        var warmUpJob: Job? = null
+        var detailJob: Job? = null
+
+        while (true) {
+            val s = settings
+            if (!s.useRealData) {
+                if (market.realConnected || market.realOrderBook.isNotEmpty()) {
+                    market.realConnected = false
+                    market.realFetching = false
+                    market.realOrderBook.clear()
+                    market.realKlineLoaded.clear()
+                    market.realIntradayLoaded.clear()
+                    market.realFiveDayLoaded.clear()
+                    market.simMinute = market.simMinute.coerceIn(20, 180)
+                }
+                market.realStatusText = "本地多因子模拟行情"
+                realWarmupDone = false
+                lastRealDetailCode = null
+                failStreak = 0
+                detailJob?.cancel()
+                warmUpJob?.cancel()
+                delay(600)
+                continue
+            }
+
+            if (!s.liveEnabled) {
+                market.realStatusText = if (market.realConnected) "腾讯实时行情已暂停刷新" else "行情推送已暂停"
+                delay(500)
+                continue
+            }
+
+            val shouldPollQuotes = when {
+                market.realConnected -> cycle % 6 == 0
+                failStreak in 1..2 -> cycle % 5 == 0
+                failStreak >= 3 -> cycle % 20 == 0
+                else -> true
+            }
+            if (shouldPollQuotes) {
+                val mapping = LinkedHashMap<String, String>()
+                for (st in market.stocks.values) mapping[TencentDataSource.quoteCodeOf(st)] = st.code
+                for (iq in market.indices) TencentDataSource.indexTcodes[iq.id]?.let { mapping[it] = iq.id }
+
+                val quotes = runCatching { TencentDataSource.fetchQuotes(mapping) }.getOrDefault(emptyMap())
+                if (quotes.size >= 5) {
+                    TencentDataSource.applyQuotes(market, quotes)
+                    market.realConnected = true
+                    market.realStatusText = "腾讯财经实时行情 · 已连接"
+                    market.realFetching = false
+                    failStreak = 0
+                } else {
+                    failStreak++
+                    if (failStreak < 3) {
+                        market.realFetching = true
+                        market.realStatusText = "正在连接腾讯行情（重试 $failStreak/3）…"
+                    } else {
+                        market.realOrderBook.clear()
+                        market.realConnected = false
+                        market.realFetching = false
+                        market.realStatusText = "腾讯行情暂不可达，已回退本地模拟"
+                    }
+                }
+            }
+
+            if (market.realConnected) {
+                val curDetail = detailCode
+                val detailDue = curDetail != null && (curDetail != lastRealDetailCode || cycle - lastDetailSyncCycle >= 30)
+                if (detailDue && curDetail != null && detailJob?.isActive != true) {
+                    lastRealDetailCode = curDetail
+                    lastDetailSyncCycle = cycle
+                    detailJob = launch {
+                        TencentDataSource.syncStockCharts(market, curDetail)
+                    }
+                }
+                if (!realWarmupDone && warmUpJob?.isActive != true) {
+                    realWarmupDone = true
+                    warmUpJob = launch {
+                        TencentDataSource.warmUpUniverse(market, detailCode ?: market.watchlist.firstOrNull())
+                    }
+                }
+            } else if (failStreak >= 3) {
+                // 网络不可达时维持模拟行情运行，避免界面静止
+                doTick()
+            }
+
+            cycle = (cycle + 1) % 1000000
+            delay(if (!market.realConnected && failStreak >= 3) 900L else 500L)
+        }
+    }
+
     fun settleNextDay(auto: Boolean = false) {
         val r = trading.settleNextDay(market)
         notify(if (auto) "交易时段已结束，自动进入下一交易日（T+1 已解冻）" else r.message)
+        lastRealDetailCode = null
+        lastDetailSyncCycle = -1000
         save()
     }
 
@@ -220,7 +337,14 @@ class AppState private constructor(
                     j.decodeFromString(SavedBundle.serializer(), raw)
                 }.getOrNull()
                 if (parsed != null) {
-                    val trading = runCatching { TradingEngine.fromSnapshot(parsed.account, market, parsed.prices) }.getOrNull()
+                    val trading = runCatching {
+                        TradingEngine.fromSnapshot(
+                            parsed.account,
+                            market,
+                            parsed.prices,
+                            restoreSavedPrices = !parsed.settings.useRealData,
+                        )
+                    }.getOrNull()
                     if (trading != null) {
                         if (parsed.watchlist.isNotEmpty()) {
                             market.watchlist.clear()

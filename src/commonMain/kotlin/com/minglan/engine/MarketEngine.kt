@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.setValue
 import com.minglan.model.Candle
 import com.minglan.model.IndexQuote
@@ -51,6 +52,16 @@ class MarketEngine {
     var tickCounter by mutableLongStateOf(0L)
     var liveEnabled by mutableStateOf(true)
     var speedIndex by mutableIntStateOf(0)
+
+    // 真实行情（腾讯财经）运行状态
+    val realOrderBook = mutableStateMapOf<String, Pair<List<OrderBookLevel>, List<OrderBookLevel>>>()
+    val realKlineLoaded = mutableStateSetOf<String>()
+    val realIntradayLoaded = mutableStateSetOf<String>()
+    val realFiveDayLoaded = mutableStateSetOf<String>()
+    var realConnected by mutableStateOf(false)
+    var realFetching by mutableStateOf(false)
+    var realStatusText by mutableStateOf("本地模拟行情源")
+    var lastRealSyncLabel by mutableStateOf("--:--:--")
     var calendarY by mutableIntStateOf(2026)
     var calendarM by mutableIntStateOf(12)
     var calendarD by mutableIntStateOf(29)
@@ -480,12 +491,14 @@ class MarketEngine {
         val targets = stocks.values.filter {
             if (stamped.sector != null) it.sector == stamped.sector else it.code.hashCode() % 7 == 0
         }
-        targets.forEach { s ->
-            s.newsBias += stamped.direction * if (stamped.important) 0.0075 else 0.0042
-            val bump = s.price * stamped.direction * if (stamped.important) 0.0032 else 0.0018
-            updateStockPrice(s, bump, recordVolumeFactor = 2.4)
+        if (!realConnected) {
+            targets.forEach { s ->
+                s.newsBias += stamped.direction * if (stamped.important) 0.0075 else 0.0042
+                val bump = s.price * stamped.direction * if (stamped.important) 0.0032 else 0.0018
+                updateStockPrice(s, bump, recordVolumeFactor = 2.4)
+            }
+            sectorDrift[stamped.sector ?: ""] = (sectorDrift[stamped.sector] ?: 0.0) + stamped.direction * 0.0025
         }
-        sectorDrift[stamped.sector ?: ""] = (sectorDrift[stamped.sector] ?: 0.0) + stamped.direction * 0.0025
     }
 
     fun triggerManualNews(positive: Boolean): NewsItem {
