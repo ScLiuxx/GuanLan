@@ -26,8 +26,9 @@ actual object PlatformBridge {
     private fun prefs() = appContext?.getSharedPreferences("minglan_pro_prefs", Context.MODE_PRIVATE)
 
     actual fun saveLocal(key: String, value: String) {
-        runCatching {
+        try {
             prefs()?.edit()?.putString(key, value)?.apply()
+        } catch (_: Throwable) {
         }
     }
 
@@ -53,11 +54,12 @@ actual object PlatformBridge {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)
-            "交割单已导出至 Documents 目录，可通过分享面板发送"
+            "交割单已生成至应用文档目录，可通过分享面板发送"
         }.getOrElse { e ->
-            val msg = "CSV 已写入应用 Documents 目录（${e.javaClass.simpleName}）"
-            runCatching {
+            val msg = "交割单已生成，但调起分享面板失败（${e.javaClass.simpleName}）"
+            try {
                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            } catch (_: Throwable) {
             }
             msg
         }

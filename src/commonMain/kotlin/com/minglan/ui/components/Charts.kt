@@ -47,6 +47,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minglan.engine.MarketEngine
@@ -191,6 +193,9 @@ fun IntradayChart(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(if (showLegend) 226.dp else 212.dp)
+                .semantics {
+                    contentDescription = "分时走势图，最新价 ${legendPoint?.price?.fixed(decimals) ?: "--"}，涨跌幅 ${formatPct(legendPct)}"
+                }
                 .pointerInput(domainMaxMinute) {
                     awaitPointerEventScope {
                         while (true) {
@@ -432,6 +437,12 @@ fun CandlestickChart(
     val activeIdx = selectedIndex?.coerceIn(0, (shown.size - 1).coerceAtLeast(0))
     val refCandle = activeIdx?.let { shown.getOrNull(it) } ?: shown.lastOrNull()
 
+    // 切换日K/周K 时从左到右弹簧展开，与分时图揭示动效保持一致的 Miuix 物理节奏
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        reveal.animateTo(1f, GlassMotion.springOf(damping = 0.9f, response = 0.55f))
+    }
+
     val axisWidthDp = 58.dp
 
     if (refCandle != null) {
@@ -475,6 +486,9 @@ fun CandlestickChart(
         modifier = modifier
             .fillMaxWidth()
             .height(248.dp)
+            .semantics {
+                contentDescription = "K线图，共 ${shown.size} 根K线，最新收盘 ${refCandle?.close?.fixed(decimals) ?: "--"}"
+            }
             .pointerInput(axisWidthDp) {
                 awaitPointerEventScope {
                     while (true) {
@@ -530,56 +544,58 @@ fun CandlestickChart(
         }
 
         val maxVol = shown.maxOf { it.volume }.coerceAtLeast(1.0)
-        for ((i, c) in shown.withIndex()) {
-            val cx = left + slot * (i + 0.5f)
-            val bull = c.close >= c.open
-            val col = if (bull) finance.up else finance.down
+        clipRect(left = left, top = 0f, right = left + plotW * reveal.value.coerceIn(0f, 1f), bottom = h) {
+            for ((i, c) in shown.withIndex()) {
+                val cx = left + slot * (i + 0.5f)
+                val bull = c.close >= c.open
+                val col = if (bull) finance.up else finance.down
 
-            // Volume bar
-            val vh = (c.volume / maxVol * (volBottom - volTop)).toFloat()
-            drawRect(
-                color = col.copy(alpha = 0.55f),
-                topLeft = Offset(cx - bodyW / 2f, volBottom - vh),
-                size = Size(bodyW, vh),
-            )
-
-            // Wick
-            drawLine(col, Offset(cx, yOf(c.high)), Offset(cx, yOf(c.low)), strokeWidth = 1.dp.toPx())
-
-            // Body
-            val yOpen = yOf(c.open)
-            val yClose = yOf(c.close)
-            val bodyTop = min(yOpen, yClose)
-            val bodyH = (abs(yClose - yOpen)).coerceAtLeast(1.dp.toPx())
-            if (bull) {
+                // Volume bar
+                val vh = (c.volume / maxVol * (volBottom - volTop)).toFloat()
                 drawRect(
-                    color = col,
-                    topLeft = Offset(cx - bodyW / 2f, bodyTop),
-                    size = Size(bodyW, bodyH),
-                    style = Stroke(width = 1.3.dp.toPx()),
+                    color = col.copy(alpha = 0.55f),
+                    topLeft = Offset(cx - bodyW / 2f, volBottom - vh),
+                    size = Size(bodyW, vh),
                 )
-            } else {
-                drawRect(
-                    color = col,
-                    topLeft = Offset(cx - bodyW / 2f, bodyTop),
-                    size = Size(bodyW, bodyH),
-                )
-            }
-        }
 
-        fun drawMALine(series: List<Double>, color: Color) {
-            if (series.isEmpty()) return
-            val path = Path()
-            series.forEachIndexed { i, v ->
-                val x = left + slot * (i + 0.5f)
-                val y = yOf(v)
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                // Wick
+                drawLine(col, Offset(cx, yOf(c.high)), Offset(cx, yOf(c.low)), strokeWidth = 1.dp.toPx())
+
+                // Body
+                val yOpen = yOf(c.open)
+                val yClose = yOf(c.close)
+                val bodyTop = min(yOpen, yClose)
+                val bodyH = (abs(yClose - yOpen)).coerceAtLeast(1.dp.toPx())
+                if (bull) {
+                    drawRect(
+                        color = col,
+                        topLeft = Offset(cx - bodyW / 2f, bodyTop),
+                        size = Size(bodyW, bodyH),
+                        style = Stroke(width = 1.3.dp.toPx()),
+                    )
+                } else {
+                    drawRect(
+                        color = col,
+                        topLeft = Offset(cx - bodyW / 2f, bodyTop),
+                        size = Size(bodyW, bodyH),
+                    )
+                }
             }
-            drawPath(path, color = color, style = Stroke(width = 1.3.dp.toPx()))
+
+            fun drawMALine(series: List<Double>, color: Color) {
+                if (series.isEmpty()) return
+                val path = Path()
+                series.forEachIndexed { i, v ->
+                    val x = left + slot * (i + 0.5f)
+                    val y = yOf(v)
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(path, color = color, style = Stroke(width = 1.3.dp.toPx()))
+            }
+            if (showMA5) drawMALine(s5, finance.ma5)
+            if (showMA10) drawMALine(s10, finance.ma10)
+            if (showMA20) drawMALine(s20, finance.ma20)
         }
-        if (showMA5) drawMALine(s5, finance.ma5)
-        if (showMA10) drawMALine(s10, finance.ma10)
-        if (showMA20) drawMALine(s20, finance.ma20)
 
         // Time axis labels
         val labelIndices = listOf(0, shown.size / 2, shown.lastIndex).distinct()
@@ -677,6 +693,14 @@ fun EquityCurveChart(
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
     val currentPoints by rememberUpdatedState(points)
     val axisWidthDp = 62.dp
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (points.size < 2) {
+            reveal.snapTo(1f)
+        } else {
+            reveal.animateTo(1f, GlassMotion.springOf(damping = 0.9f, response = 0.55f))
+        }
+    }
 
     val active = selectedIndex?.let { points.getOrNull(it) } ?: points.lastOrNull()
     if (active != null) {
@@ -713,6 +737,9 @@ fun EquityCurveChart(
         modifier = modifier
             .fillMaxWidth()
             .height(heightDp.dp)
+            .semantics {
+                contentDescription = "资产净值曲线，当前总资产 ${(active?.equity ?: 0.0).let { (it / 10000.0).fixed(2) }}万元"
+            }
             .pointerInput(axisWidthDp) {
                 awaitPointerEventScope {
                     while (true) {
@@ -795,15 +822,17 @@ fun EquityCurveChart(
         equityFill.close()
 
         val curveColor = if (points.last().equity >= initialCapital) finance.up else finance.down
-        drawPath(
-            equityFill,
-            brush = Brush.verticalGradient(listOf(curveColor.copy(alpha = 0.28f), curveColor.copy(alpha = 0.01f)), startY = top, endY = bottom),
-        )
-        drawPath(benchLine, color = benchmarkColor, style = Stroke(width = 1.3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))))
-        drawPath(equityLine, color = curveColor, style = Stroke(width = 2.dp.toPx()))
+        clipRect(left = left, top = 0f, right = left + plotW * reveal.value.coerceIn(0f, 1f), bottom = h) {
+            drawPath(
+                equityFill,
+                brush = Brush.verticalGradient(listOf(curveColor.copy(alpha = 0.28f), curveColor.copy(alpha = 0.01f)), startY = top, endY = bottom),
+            )
+            drawPath(benchLine, color = benchmarkColor, style = Stroke(width = 1.3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))))
+            drawPath(equityLine, color = curveColor, style = Stroke(width = 2.dp.toPx()))
 
-        // Last point
-        drawCircle(curveColor, radius = 3.5.dp.toPx(), center = Offset(right, yOf(points.last().equity)))
+            // Last point
+            drawCircle(curveColor, radius = 3.5.dp.toPx(), center = Offset(right, yOf(points.last().equity)))
+        }
 
         // X labels
         val xIndices = listOf(0, points.lastIndex / 2, points.lastIndex).distinct()

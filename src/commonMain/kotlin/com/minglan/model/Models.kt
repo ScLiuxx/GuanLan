@@ -141,6 +141,7 @@ data class AccountSnapshot(
     val closedProfitSum: Double,
     val closedLossSum: Double,
     val lastTickTimestamp: String,
+    val benchmarkDayStartPct: Double = 0.0,
 )
 
 @Serializable
@@ -224,10 +225,19 @@ class Stock(
     val marketCapYi: Double get() = totalCapYi * (if (prevClose == 0.0) 1.0 else price / prevClose)
     val limitUp: Double get() = (prevClose * (1.0 + limitPct) * 100.0 + 0.5).toInt() / 100.0
     val limitDown: Double get() = (prevClose * (1.0 - limitPct) * 100.0 + 0.5).toInt() / 100.0
-    val tickSize: Double get() = when {
-        decimals == 3 -> 0.005
-        market == Market.HK && price < 10.0 -> 0.01
-        market == Market.HK && price >= 100.0 -> 0.2
+    val tickSize: Double get() = when (market) {
+        // 港交所价位表（按价格区间递增的最小变动单位）
+        Market.HK -> when {
+            price >= 500.0 -> 0.5
+            price >= 200.0 -> 0.2
+            price >= 100.0 -> 0.1
+            price >= 20.0 -> 0.05
+            price >= 10.0 -> 0.02
+            price >= 5.0 -> 0.01
+            price >= 1.0 -> 0.005
+            price >= 0.5 -> 0.002
+            else -> 0.001
+        }
         else -> 0.01
     }
 }

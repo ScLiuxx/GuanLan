@@ -12,6 +12,7 @@ import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.text.platform.WebUnresolvedSymbolsRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -26,28 +27,20 @@ class OnDemandWebFontManager(
     AutoCloseable {
 
     private var decls: List<FontFaceDecl>? = null
+    private var cssRequested = false
+    private var localPreloadDone = false
     private val pendingCodepoints = mutableSetOf<Int>()
+    private val loadedLocalRanges = mutableListOf<IntRange>()
     private val downloadedUrls = mutableSetOf<String>()
     private val inFlightUrls = mutableSetOf<String>()
     private val failedUrls = mutableSetOf<String>()
     private val semaphore = Semaphore(permits = 4)
 
     init {
+        // 先加载本地打包的拉丁字体与中文字体子集（离线可用），仅当出现本地未覆盖的生僻字符时再按需拉取远端 CSS 子集
         scope.launch {
-            if (cssUrl.isBlank()) return@launch
-            val css = fetchTextOrNull(cssUrl)
-            if (css != null) {
-                val parsed = parseCssFontFaces(css, baseUrl = cssUrl)
-                decls = parsed
-                preloadLatinSubsets()
-                if (pendingCodepoints.isNotEmpty()) {
-                    val batch = pendingCodepoints.toSet()
-                    pendingCodepoints.clear()
-                    handleUnresolved(batch)
-                }
-            } else {
-                consoleWarn("[webfont] Failed to fetch font CSS: $cssUrl")
-            }
+            preloadLatinSubsets()
+            preloadLocalSubsets()
         }
     }
 
@@ -69,13 +62,71 @@ class OnDemandWebFontManager(
         }
     }
 
+    private suspend fun preloadLocalSubsets() {
+        val rangesByIdx = LOCAL_MISANS_SUBSETS.map { parseUnicodeRanges(it.rangeSpec) }
+        coroutineScope {
+            LOCAL_MISANS_SUBSETS.forEachIndexed { idx, subset ->
+                launch {
+                    semaphore.withPermit {
+                        val bytes = fetchBytesOrNull(subset.path)
+                        if (bytes != null) {
+                            val family = createVariableFontFamily(
+                                url = subset.path,
+                                bytes = bytes,
+                                style = androidx.compose.ui.text.font.FontStyle.Normal,
+                            )
+                            if (family != null) {
+                                preloadFont(family, subset.path)
+                                loadedLocalRanges.addAll(rangesByIdx[idx])
+                                WebUnresolvedSymbolsRegistry.onNewFontInstalled()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        localPreloadDone = true
+        flushPending()
+    }
+
+    private fun isLocallyCovered(cp: Int): Boolean {
+        for (r in loadedLocalRanges) {
+            if (cp >= r.first && cp <= r.last) return true
+        }
+        return false
+    }
+
     override fun onUnresolvedCodepoints(codepoints: Set<Int>) {
+        pendingCodepoints.addAll(codepoints)
+        flushPending()
+    }
+
+    private fun flushPending() {
+        if (!localPreloadDone || pendingCodepoints.isEmpty()) return
+        val remaining = pendingCodepoints.filterNot { isLocallyCovered(it) }
+        pendingCodepoints.clear()
+        if (remaining.isEmpty()) return
         val currentDecls = decls
         if (currentDecls == null) {
-            pendingCodepoints.addAll(codepoints)
+            pendingCodepoints.addAll(remaining)
+            ensureCssLoaded()
             return
         }
-        handleUnresolved(codepoints)
+        handleUnresolved(remaining.toSet())
+    }
+
+    private fun ensureCssLoaded() {
+        if (cssRequested || cssUrl.isBlank()) return
+        cssRequested = true
+        scope.launch {
+            val css = fetchTextOrNull(cssUrl)
+            if (css != null) {
+                decls = parseCssFontFaces(css, baseUrl = cssUrl)
+                flushPending()
+            } else {
+                consoleWarn("[webfont] Failed to fetch font CSS: $cssUrl")
+            }
+        }
     }
 
     private fun handleUnresolved(codepoints: Set<Int>) {

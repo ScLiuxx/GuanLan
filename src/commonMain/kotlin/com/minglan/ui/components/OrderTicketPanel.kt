@@ -89,13 +89,14 @@ fun OrderTicketPanel(
     val bid1 = orderBook.first.firstOrNull()?.price ?: stock.price
     val ask1 = orderBook.second.firstOrNull()?.price ?: stock.price
 
-    val parsedInput = priceText.toDoubleOrNull()
+    // 过滤 NaN / Infinity / 负数等非法输入，避免异常数值绕过校验
+    val parsedInput = priceText.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
     val inputPrice = if (type == OrderType.MARKET) stock.price else (parsedInput ?: 0.0)
     val stepBasePrice = parsedInput ?: stock.price
-    val execRefPrice = if (type == OrderType.MARKET) stock.price else inputPrice.coerceAtLeast(0.0)
+    val checkPrice = if (type == OrderType.MARKET) stock.price * 1.0005 else inputPrice.coerceAtLeast(0.0)
     val qty = qtyText.filter { it.isDigit() }.toIntOrNull() ?: 0
 
-    val maxBuy = trading.maxBuyQuantity(stock, execRefPrice, market)
+    val maxBuy = trading.maxBuyQuantity(stock, checkPrice, market)
     val sellable = trading.sellableShares(stock.code, market, appState.settings.tPlusOne)
     val pos = trading.positions[stock.code]
     val maxAvail = if (side == OrderSide.BUY) maxBuy else sellable
@@ -107,8 +108,8 @@ fun OrderTicketPanel(
     val sellBtnBg by animateColorAsState(if (side == OrderSide.SELL) finance.down else MiuixTheme.colorScheme.secondaryVariant, GlassMotion.springOf(1f, 0.3f), label = "sellBtnBg")
     val sellBtnFg by animateColorAsState(if (side == OrderSide.SELL) Color.White else MiuixTheme.colorScheme.onSecondaryVariant, GlassMotion.springOf(1f, 0.3f), label = "sellBtnFg")
 
-    val amountCny = execRefPrice * qty * stock.fxToCny
-    val fee = trading.feeBreakdown(stock, side, execRefPrice, qty)
+    val amountCny = checkPrice * qty * stock.fxToCny
+    val fee = trading.feeBreakdown(stock, side, checkPrice, qty)
     val availCash = trading.availableCashCny(market)
 
     val warning: String? = when {
@@ -255,11 +256,20 @@ fun OrderTicketPanel(
                         add("跌停" to stock.limitDown)
                     }
                 }
+                // 多个快捷价重合时（如最新价恰等于卖一/买一）只高亮优先级最高的一项，避免双选歧义
+                val activeQuickLabel = when {
+                    parsedInput == null -> null
+                    kotlin.math.abs(inputPrice - ask1) < 1e-6 -> "卖一"
+                    kotlin.math.abs(inputPrice - bid1) < 1e-6 -> "买一"
+                    kotlin.math.abs(inputPrice - stock.price) < 1e-6 -> "最新"
+                    stock.hasPriceLimit && kotlin.math.abs(inputPrice - stock.limitUp) < 1e-6 -> "涨停"
+                    stock.hasPriceLimit && kotlin.math.abs(inputPrice - stock.limitDown) < 1e-6 -> "跌停"
+                    else -> null
+                }
                 quickPrices.forEach { (label, p) ->
-                    val active = parsedInput != null && kotlin.math.abs(inputPrice - p) < 1e-6
                     FilterChip(
                         label = label,
-                        selected = active,
+                        selected = label == activeQuickLabel,
                         onClick = { priceField.setTextAndPlaceCursorAtEnd(p.fixed(stock.decimals, grouping = false)) },
                         modifier = Modifier.weight(1f),
                         accentColor = animatedSideColor,
@@ -274,7 +284,7 @@ fun OrderTicketPanel(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "市价委托将按当前最新成交价 ${stock.currency}${stock.price.fixed(stock.decimals)} 立即撮合（模拟无滑点冲击）。",
+                    text = "市价委托将按当前最新价 ${stock.currency}${stock.price.fixed(stock.decimals)} 立即撮合（模拟盘含约 0.04% 滑点）。",
                     fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.onSurfaceSecondary,
                     modifier = Modifier.padding(12.dp),
@@ -323,7 +333,9 @@ fun OrderTicketPanel(
             value = sliderRatio,
             onValueChange = { v ->
                 val raw = (maxAvail * v).toInt()
-                qtyField.setTextAndPlaceCursorAtEnd(((raw / stock.lotSize) * stock.lotSize).toString())
+                // 卖出清仓时允许包含不足一手的零股，其余按整手向下取整
+                val nextQty = if (side == OrderSide.SELL && v >= 0.999f) maxAvail else (raw / stock.lotSize) * stock.lotSize
+                qtyField.setTextAndPlaceCursorAtEnd(nextQty.toString())
             },
             modifier = Modifier.fillMaxWidth(),
             colors = SliderDefaults.sliderColors(foregroundColor = animatedSideColor),
@@ -338,7 +350,7 @@ fun OrderTicketPanel(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("1/4" to 0.25f, "半仓" to 0.5f, "3/4" to 0.75f, (if (side == OrderSide.BUY) "全仓" else "清仓") to 1.0f).forEach { (label, r) ->
-                    val targetQty = (((maxAvail * r).toInt() / stock.lotSize) * stock.lotSize)
+                    val targetQty = if (side == OrderSide.SELL && r >= 1f) maxAvail else (((maxAvail * r).toInt() / stock.lotSize) * stock.lotSize)
                     FilterChip(
                         label = label,
                         selected = qty == targetQty && qty > 0,

@@ -131,7 +131,17 @@ fun TradeScreen(
                                 Spacer(Modifier.width(8.dp))
                                 TagPill(text = if (appState.settings.tPlusOne) "A股 T+1" else "全市场 T+0", color = MiuixTheme.colorScheme.primary)
                             }
-                            Text("模拟撮合 · 佣金万2.5 · 印花税0.05%", fontSize = 12.sp, color = MiuixTheme.colorScheme.onBackgroundVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = when (selectedStock.market) {
+                                    com.minglan.model.Market.HK -> "模拟撮合 · 佣金万2.5 · 印花税0.1%（双边）"
+                                    com.minglan.model.Market.US -> "模拟撮合 · 佣金万2.5 · 美股免印花税"
+                                    else -> "模拟撮合 · 佣金万2.5 · 印花税0.05%（卖出）"
+                                },
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onBackgroundVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         Button(
                             onClick = { appState.pickerMode = PickerMode.SELECT_DETAIL },
@@ -277,7 +287,8 @@ fun TradeScreen(
                                     modifier = Modifier.widthIn(max = 1280.dp).fillMaxWidth(),
                                     insideMargin = PaddingValues(horizontal = 16.dp),
                                 ) {
-                                    tradesList.take(80).forEachIndexed { idx, t ->
+                                    val shownTrades = tradesList.take(80)
+                                    shownTrades.forEachIndexed { idx, t ->
                                         val s = market.stocks[t.code]
                                         val sideCol = if (t.side == OrderSide.BUY) finance.up else finance.down
                                         Column(
@@ -317,7 +328,7 @@ fun TradeScreen(
                                                 Text("成交 ${formatCny(t.amountCny)}", fontSize = 11.sp, color = sideCol)
                                             }
                                         }
-                                        if (idx != tradesList.take(80).lastIndex) {
+                                        if (idx != shownTrades.lastIndex) {
                                             HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
                                         }
                                     }

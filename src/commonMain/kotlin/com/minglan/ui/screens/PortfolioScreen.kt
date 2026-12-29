@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -94,24 +95,37 @@ fun PortfolioScreen(
             0 -> {
                 val intra = trading.intradayEquity.toList()
                 val base = trading.prevDayEquity
-                val benchBase = equity / (1.0 + (trading.benchmarkCumPct - trading.todayPnlPct(market)) / 100.0).coerceAtLeast(0.01)
+                val benchToday = trading.benchmarkTodayPct()
                 if (intra.size < 2) {
                     listOf(
                         com.minglan.model.EquityPoint("09:30", base, base),
-                        com.minglan.model.EquityPoint(com.minglan.util.tradingTimeLabel(market.simMinute), equity, base * (1 + (equity - base) / base.coerceAtLeast(1.0) * 0.8)),
+                        com.minglan.model.EquityPoint(
+                            com.minglan.util.tradingTimeLabel(market.simMinute),
+                            equity,
+                            base * (1.0 + benchToday / 100.0),
+                        ),
                     )
                 } else {
                     intra.mapIndexed { i, v ->
+                        val progress = i.toDouble() / intra.lastIndex.coerceAtLeast(1)
                         com.minglan.model.EquityPoint(
                             label = com.minglan.util.tradingTimeLabel(i * 241 / intra.lastIndex.coerceAtLeast(1)),
                             equity = v,
-                            benchmark = base * (1.0 + ((v - base) / base) * 0.7),
+                            benchmark = base * (1.0 + (benchToday / 100.0) * progress),
                         )
                     }
                 }
             }
-            1 -> trading.equityCurve.takeLast(22).toList() + com.minglan.model.EquityPoint("当前", equity, trading.equityCurve.lastOrNull()?.benchmark ?: trading.initialCapital)
-            else -> trading.equityCurve.toList() + com.minglan.model.EquityPoint("当前", equity, trading.equityCurve.lastOrNull()?.benchmark ?: trading.initialCapital)
+            1 -> trading.equityCurve.takeLast(22).toList() + com.minglan.model.EquityPoint(
+                "当前",
+                equity,
+                trading.initialCapital * (1.0 + trading.benchmarkCumPct / 100.0),
+            )
+            else -> trading.equityCurve.toList() + com.minglan.model.EquityPoint(
+                "当前",
+                equity,
+                trading.initialCapital * (1.0 + trading.benchmarkCumPct / 100.0),
+            )
         }
     }
 
@@ -258,7 +272,7 @@ fun PortfolioScreen(
             item(key = "curve_card") {
                 AppCard {
                     GlassSegmentedTabRow(
-                        tabs = listOf("今日分时收益", "近一月净值", "累计净值曲线"),
+                        tabs = listOf("今日分时", "近一月", "累计净值"),
                         selectedIndex = rangeIndex,
                         onSelect = { rangeIndex = it },
                         backdrop = backdrop,
@@ -278,10 +292,12 @@ fun PortfolioScreen(
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    EquityCurveChart(
-                        points = curvePoints,
-                        initialCapital = if (rangeIndex == 0) trading.prevDayEquity else trading.initialCapital,
-                    )
+                    key(rangeIndex) {
+                        EquityCurveChart(
+                            points = curvePoints,
+                            initialCapital = if (rangeIndex == 0) trading.prevDayEquity else trading.initialCapital,
+                        )
+                    }
                 }
             }
 
@@ -296,7 +312,12 @@ fun PortfolioScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(modifier = Modifier.fillMaxWidth()) {
                             MetricCell("累计收益率", formatPct(trading.totalPnlPct(market)), valueColor = changeColor(trading.totalPnlCny(market), finance), modifier = Modifier.weight(1f))
-                            MetricCell("最大回撤", "-${mdd.fixed(2)}%", valueColor = finance.down, modifier = Modifier.weight(1f))
+                            MetricCell(
+                                "最大回撤",
+                                if (mdd <= 0.0001) "0.00%" else "-${mdd.fixed(2)}%",
+                                valueColor = finance.down,
+                                modifier = Modifier.weight(1f),
+                            )
                             MetricCell("夏普比率(年化)", sharpe.fixed(2), modifier = Modifier.weight(1f), align = TextAlign.End)
                         }
                         Row(modifier = Modifier.fillMaxWidth()) {
@@ -381,7 +402,7 @@ fun PortfolioScreen(
                             Spacer(Modifier.height(10.dp))
                             Row(modifier = Modifier.fillMaxWidth()) {
                                 MetricCell("持仓 / 可卖", "${pos.shares} / $sellable", modifier = Modifier.weight(1.1f), valueSize = 13)
-                                MetricCell("摊薄成本", s.currency + pos.avgCostCny.fixed(s.decimals), modifier = Modifier.weight(1f), valueSize = 13)
+                                MetricCell("摊薄成本(CNY)", formatCny(pos.avgCostCny), modifier = Modifier.weight(1f), valueSize = 13)
                                 MetricCell(
                                     "持仓收益率",
                                     formatPct(pnlPct),

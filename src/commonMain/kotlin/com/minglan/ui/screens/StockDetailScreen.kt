@@ -70,6 +70,7 @@ import com.minglan.ui.components.TagPill
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Surface
@@ -310,9 +311,10 @@ fun StockDetailScreen(
                                     realActive && !market.realFiveDayLoaded.contains(stock.code) -> ChartPlaceholder("正在从腾讯财经同步真实五日分时…")
                                     else -> {
                                         val five = market.fiveDaySeries(stock)
+                                        // 五日分时涨跌幅基准为上一交易日收盘价（前 4 日序列的最后一点）
                                         IntradayChart(
                                             points = five,
-                                            prevClose = stock.fiveDay.firstOrNull()?.price ?: stock.prevClose,
+                                            prevClose = stock.fiveDay.lastOrNull()?.price ?: stock.prevClose,
                                             decimals = stock.decimals,
                                             domainMaxMinute = 1204f,
                                         )
@@ -398,7 +400,8 @@ fun StockDetailScreen(
                                         }
                                     } else {
                                         AppCard(insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
-                                            ticks.take(24).forEachIndexed { idx, t ->
+                                            val shownTicks = ticks.take(24)
+                                            shownTicks.forEachIndexed { idx, t ->
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
@@ -425,7 +428,7 @@ fun StockDetailScreen(
                                                         style = TabularNums,
                                                     )
                                                 }
-                                                if (idx != ticks.take(24).lastIndex) {
+                                                if (idx != shownTicks.lastIndex) {
                                                     HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
                                                 }
                                             }
@@ -593,13 +596,17 @@ private fun ChartPlaceholder(text: String) {
         modifier = Modifier.fillMaxWidth().height(212.dp).padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            fontSize = 13.sp,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            lineHeight = 20.sp,
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(size = 24.dp)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = text,
+                fontSize = 13.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                lineHeight = 20.sp,
+            )
+        }
     }
 }
 

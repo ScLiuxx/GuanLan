@@ -358,7 +358,7 @@ object TencentDataSource {
         if (!m.isNullOrEmpty() && market.realConnected) {
             s.points = m
             market.realIntradayLoaded.add(code)
-            if (s.isAshare) market.simMinute = m.last().minuteIndex.coerceIn(1, 241)
+            if (s.isAshare) market.simMinute = m.last().minuteIndex.coerceIn(0, 241)
         }
         val k = klineDef.await()
         if (!k.isNullOrEmpty() && market.realConnected) {
@@ -373,8 +373,9 @@ object TencentDataSource {
     }
 
     suspend fun warmUpUniverse(market: MarketEngine, preferredFirstCode: String?) = coroutineScope {
-        // 1. 指数分时（4 并发小批量）
+        // 1. 指数分时（4 并发小批量，已加载的指数跳过，便于暂停后断点续传）
         val idxEntries = market.indices.mapNotNull { iq ->
+            if (market.realIntradayLoaded.contains(iq.id)) return@mapNotNull null
             val tc = indexTcodes[iq.id] ?: return@mapNotNull null
             Triple(iq.id, tc, iq.market)
         }
@@ -395,7 +396,8 @@ object TencentDataSource {
         val ordered = market.stocks.values.sortedByDescending { st ->
             (if (st.code == preferredFirstCode) 2 else 0) + (if (market.watchlist.contains(st.code)) 1 else 0)
         }
-        for (batch in ordered.chunked(5)) {
+        val needIntraday = ordered.filterNot { market.realIntradayLoaded.contains(it.code) }
+        for (batch in needIntraday.chunked(5)) {
             val results = batch.map { st ->
                 async { Triple(st.code, st.isAshare, fetchIntraday(quoteCodeOf(st), st.market, st.decimals)) }
             }.awaitAll()
@@ -405,19 +407,23 @@ object TencentDataSource {
                     market.stocks[code]?.let { st ->
                         st.points = pts
                         market.realIntradayLoaded.add(code)
-                        if (isA) market.simMinute = pts.last().minuteIndex.coerceIn(1, 241)
+                        if (isA) market.simMinute = pts.last().minuteIndex.coerceIn(0, 241)
                     }
                 }
             }
         }
 
-        // 3. 日K 与 五日（每只股票内部串行请求，保持全局最多 5 个并发连接）
+        // 3. 日K 与 五日（每只股票内部串行请求，保持全局最多 5 个并发连接；已加载的跳过）
         for (batch in ordered.chunked(5)) {
             val results = batch.map { st ->
                 async {
                     val tc = quoteCodeOf(st)
                     val k = if (!market.realKlineLoaded.contains(st.code)) fetchDailyKline(tc, st.market) else null
-                    val f = if (st.market != Market.US) fetchFiveDay(tc, st.market, st.decimals) else null
+                    val f = if (st.market != Market.US && !market.realFiveDayLoaded.contains(st.code)) {
+                        fetchFiveDay(tc, st.market, st.decimals)
+                    } else {
+                        null
+                    }
                     Triple(st.code, k, f)
                 }
             }.awaitAll()

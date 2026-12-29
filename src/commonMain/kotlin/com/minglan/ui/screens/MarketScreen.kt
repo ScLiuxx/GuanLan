@@ -167,8 +167,8 @@ fun MarketScreen(
                         }
                         Text(
                             text = when {
-                                realActive && compactTop -> "腾讯行情 · 更新于 ${market.lastRealSyncLabel}"
-                                realActive -> "MINGLAN PRO · 腾讯财经行情 · 同步 ${market.lastRealSyncLabel} · 模拟撮合"
+                                realActive && compactTop -> "腾讯行情 · ${formatTradeDate(market.calendarM, market.calendarD)}"
+                                realActive -> "MINGLAN PRO · ${formatTradeDate(market.calendarM, market.calendarD)} · 腾讯财经实时行情 · 模拟撮合"
                                 compactTop -> "模拟盘 · 第 ${market.dayIndex} 交易日"
                                 else -> "MINGLAN PRO  ·  ${formatTradeDate(market.calendarY, market.calendarM, market.calendarD)}  ·  第 ${market.dayIndex} 交易日"
                             },

@@ -22,6 +22,7 @@ import com.minglan.model.TradeRecord
 import com.minglan.util.fixed
 import com.minglan.util.formatCny
 import com.minglan.util.formatTradeDate
+import com.minglan.util.nextCalendarDate
 import com.minglan.util.roundTo
 import com.minglan.util.tradingTimeLabel
 import kotlin.math.abs
@@ -55,6 +56,8 @@ class TradingEngine private constructor(
 
     private var orderSeq = 1L
     private var tradeSeq = 1L
+    private var benchmarkDayStartPct = 0.0
+    private var lastBenchmarkTick = -1L
 
     fun marketValueCny(market: MarketEngine): Double = positions.values.sumOf { pos ->
         val s = market.stocks[pos.code]
@@ -89,6 +92,13 @@ class TradingEngine private constructor(
     fun todayPnlPct(market: MarketEngine): Double = if (prevDayEquity == 0.0) 0.0 else todayPnlCny(market) / prevDayEquity * 100.0
     fun totalPnlCny(market: MarketEngine): Double = totalEquityCny(market) - initialCapital
     fun totalPnlPct(market: MarketEngine): Double = if (initialCapital == 0.0) 0.0 else totalPnlCny(market) / initialCapital * 100.0
+
+    /** 当日市场基准涨跌幅（由日初累计基准与当前累计基准反推），用于分时收益对比。 */
+    fun benchmarkTodayPct(): Double {
+        val start = 1.0 + benchmarkDayStartPct / 100.0
+        if (start <= 0.0001) return 0.0
+        return ((1.0 + benchmarkCumPct / 100.0) / start - 1.0) * 100.0
+    }
 
     fun positionPnlCny(pos: Position, stock: Stock): Double = (stock.price * stock.fxToCny - pos.avgCostCny) * pos.shares
     fun positionPnlPct(pos: Position, stock: Stock): Double =
@@ -141,13 +151,14 @@ class TradingEngine private constructor(
         market: MarketEngine,
         tPlusOne: Boolean,
     ): OrderResult {
+        trimHistory()
         val timeLabel = tradingTimeLabel(market.simMinute)
         val orderId = "ML${(orderSeq++).toString().padStart(7, '0')}"
 
         if (qty <= 0) return OrderResult(false, "委托数量必须大于 0")
 
         if (type == OrderType.LIMIT) {
-            if (limitPriceLocal.isNaN() || limitPriceLocal <= 0.0) {
+            if (!limitPriceLocal.isFinite() || limitPriceLocal <= 0.0) {
                 return OrderResult(false, "请输入有效的委托价格")
             }
             if (stock.hasPriceLimit &&
@@ -165,7 +176,7 @@ class TradingEngine private constructor(
                 return OrderResult(false, "买入数量须为 ${stock.lotSize} 股整手的整数倍")
             }
             val checkPrice = when {
-                type == OrderType.MARKET -> stock.price * 1.002
+                type == OrderType.MARKET -> stock.price * 1.0005
                 else -> limitPriceLocal
             }
             val estTotal = checkPrice * qty * stock.fxToCny + feeBreakdown(stock, side, checkPrice, qty).total
@@ -176,7 +187,8 @@ class TradingEngine private constructor(
 
             val immediate = type == OrderType.MARKET || limitPriceLocal >= stock.price - 1e-9
             if (immediate) {
-                val execPrice = (if (type == OrderType.MARKET) stock.price * 1.0004 else min(limitPriceLocal, stock.price))
+                val rawExec = if (type == OrderType.MARKET) stock.price * 1.0004 else min(limitPriceLocal, stock.price)
+                val execPrice = (if (stock.hasPriceLimit) rawExec.coerceIn(stock.limitDown, stock.limitUp) else rawExec)
                     .coerceAtLeast(0.01).roundTo(stock.decimals)
                 val fee = feeBreakdown(stock, side, execPrice, qty).total
                 applyBuyFill(stock, execPrice, qty, fee)
@@ -205,7 +217,8 @@ class TradingEngine private constructor(
             }
             val immediate = type == OrderType.MARKET || limitPriceLocal <= stock.price + 1e-9
             if (immediate) {
-                val execPrice = (if (type == OrderType.MARKET) stock.price * 0.9996 else max(limitPriceLocal, stock.price))
+                val rawExec = if (type == OrderType.MARKET) stock.price * 0.9996 else max(limitPriceLocal, stock.price)
+                val execPrice = (if (stock.hasPriceLimit) rawExec.coerceIn(stock.limitDown, stock.limitUp) else rawExec)
                     .coerceAtLeast(0.01).roundTo(stock.decimals)
                 val fee = feeBreakdown(stock, side, execPrice, qty).total
                 applySellFill(stock, execPrice, qty, fee)
@@ -310,8 +323,15 @@ class TradingEngine private constructor(
                 filledNow.add(updated)
             }
         }
+        trimHistory()
         if (filledNow.isNotEmpty()) refreshIntradayEquity(market)
         return filledNow
+    }
+
+    /** 仅保留最近 500 条委托与成交记录，防止长时间运行后内存与本地存档无限膨胀。 */
+    private fun trimHistory() {
+        while (orders.size > 500) orders.removeAt(orders.lastIndex)
+        while (trades.size > 500) trades.removeAt(trades.lastIndex)
     }
 
     fun cancelOrder(orderId: String): OrderResult {
@@ -325,10 +345,21 @@ class TradingEngine private constructor(
 
     fun onMarketTick(market: MarketEngine, tPlusOne: Boolean): List<OrderRecord> {
         val matched = matchPendingOrders(market)
-        val ash = market.stocks.values.filter { it.isAshare }
-        if (ash.isNotEmpty()) {
-            val avgMovePct = ash.map { s -> (s.price - s.prevClose) / s.prevClose * 100.0 }.average()
-            benchmarkCumPct += avgMovePct * 0.00045
+        // 基准收益按“日初累计 × (1 + 当日 A 股等权涨幅)”计算，避免随行情轮询频率漂移
+        if (market.tickCounter != lastBenchmarkTick) {
+            lastBenchmarkTick = market.tickCounter
+            var sumPct = 0.0
+            var count = 0
+            for (s in market.stocks.values) {
+                if (s.isAshare && s.prevClose > 0.0) {
+                    sumPct += (s.price - s.prevClose) / s.prevClose * 100.0
+                    count++
+                }
+            }
+            if (count > 0) {
+                val avgMovePct = sumPct / count
+                benchmarkCumPct = ((1.0 + benchmarkDayStartPct / 100.0) * (1.0 + avgMovePct / 100.0) - 1.0) * 100.0
+            }
         }
         refreshIntradayEquity(market)
         return matched
@@ -336,13 +367,13 @@ class TradingEngine private constructor(
 
     private fun refreshIntradayEquity(market: MarketEngine) {
         val eq = totalEquityCny(market)
-        val pts = market.pointsForClock()
+        val targetSize = market.simMinute + 1
         if (intradayEquity.isEmpty()) {
             intradayEquity.add(prevDayEquity)
             intradayEquity.add(eq)
             return
         }
-        while (intradayEquity.size < pts.size) {
+        while (intradayEquity.size < targetSize) {
             intradayEquity.add(intradayEquity.last())
         }
         intradayEquity[intradayEquity.lastIndex] = eq
@@ -358,6 +389,8 @@ class TradingEngine private constructor(
         while (equityCurve.size > 180) equityCurve.removeAt(0)
         prevDayEquity = eqNow
         realizedTodayCny = 0.0
+        benchmarkDayStartPct = benchmarkCumPct
+        lastBenchmarkTick = -1L
 
         for (i in 0 until orders.size) {
             val o = orders[i]
@@ -369,30 +402,15 @@ class TradingEngine private constructor(
             positions[code]?.let { p -> positions[code] = p.copy(todayBought = 0) }
         }
 
-        val oldY = market.calendarY
-        val oldM = market.calendarM
-        val oldD = market.calendarD
-        // Advance to next weekday
-        var y = oldY
-        var m = oldM
-        var d = oldD
-        val monthDays = listOf(0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+        // 推进到下一个工作日（周一至周五）
+        var date = Triple(market.calendarY, market.calendarM, market.calendarD)
         repeat(4) {
-            d += 1
-            val leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
-            val maxD = monthDays[m] + if (m == 2 && leap) 1 else 0
-            if (d > maxD) {
-                d = 1
-                m += 1
-                if (m > 12) { m = 1; y += 1 }
-            }
-            // Determine weekday of y-m-d via known anchor (2026-12-29 is Tuesday)
-            val weekday = weekdayOf(y, m, d)
-            if (weekday < 5) {
-                market.rolloverIntradayToNextDay(Triple(y, m, d))
+            date = nextCalendarDate(date.first, date.second, date.third)
+            if (weekdayOf(date.first, date.second, date.third) < 5) {
+                market.rolloverIntradayToNextDay(date)
                 intradayEquity.clear()
                 intradayEquity.add(prevDayEquity)
-                return OrderResult(true, "已完成日结进入下一交易日（${formatTradeDate(m, d)}）：T+1 股份已解冻，未成交委托已自动撤单")
+                return OrderResult(true, "已完成日结进入下一交易日（${formatTradeDate(date.second, date.third)}）：T+1 股份已解冻，未成交委托已自动撤单")
             }
         }
         return OrderResult(false, "结算失败")
@@ -489,6 +507,7 @@ class TradingEngine private constructor(
             closedProfitSum = closedProfitSum,
             closedLossSum = closedLossSum,
             lastTickTimestamp = tradingTimeLabel(market.simMinute),
+            benchmarkDayStartPct = benchmarkDayStartPct,
         )
     }
 
@@ -502,6 +521,8 @@ class TradingEngine private constructor(
         intradayEquity.clear()
         prevDayEquity = capital
         benchmarkCumPct = 0.0
+        benchmarkDayStartPct = 0.0
+        lastBenchmarkTick = -1L
         realizedTodayCny = 0.0
         totalFeesCny = 0.0
         closedWins = 0
@@ -511,12 +532,8 @@ class TradingEngine private constructor(
         if (seedPositions) {
             seedPortfolioData(market, capital)
         } else {
-            prevDayEquity = capital * 1.002
-            // Build flat intraday starting from prevDayEquity up to live equity
-            val startM = 0
-            for (m in startM..market.simMinute) {
-                intradayEquity.add(prevDayEquity + (cashCny - prevDayEquity) * (m.toDouble() / (market.simMinute.coerceAtLeast(1))))
-            }
+            prevDayEquity = capital
+            for (m in 0..market.simMinute) intradayEquity.add(capital)
             equityCurve.add(EquityPoint("初始", capital, capital))
         }
     }
@@ -558,11 +575,13 @@ class TradingEngine private constructor(
             val buyP = (sellP * qty * s.fxToCny - pnl) / (qty * s.fxToCny)
             val bOrder = "ML${(orderSeq++).toString().padStart(7, '0')}"
             val sOrder = "ML${(orderSeq++).toString().padStart(7, '0')}"
-            orders.add(OrderRecord(sOrder, code, OrderSide.SELL, OrderType.LIMIT, sellP.roundTo(2), qty, qty, sellP.roundTo(2), OrderStatus.FILLED, "14:26", 18 + idx * 2, pnl * 0.02))
-            orders.add(OrderRecord(bOrder, code, OrderSide.BUY, OrderType.LIMIT, buyP.roundTo(2), qty, qty, buyP.roundTo(2), OrderStatus.FILLED, "10:12", 18 + idx * 2, pnl * 0.01))
+            // 示例历史成交全部落在当前交易日（第 21 日）之前，避免未来日期记录污染“当日委托”
+            val histDay = 14 + idx * 2
+            orders.add(OrderRecord(sOrder, code, OrderSide.SELL, OrderType.LIMIT, sellP.roundTo(2), qty, qty, sellP.roundTo(2), OrderStatus.FILLED, "14:26", histDay, pnl * 0.02))
+            orders.add(OrderRecord(bOrder, code, OrderSide.BUY, OrderType.LIMIT, buyP.roundTo(2), qty, qty, buyP.roundTo(2), OrderStatus.FILLED, "10:12", histDay, pnl * 0.01))
             val fee = (qty * sellP * s.fxToCny * 0.0008)
-            trades.add(0, TradeRecord("T${(tradeSeq++).toString().padStart(7, '0')}", sOrder, code, OrderSide.SELL, sellP.roundTo(2), qty, sellP * qty * s.fxToCny, fee, "14:26", 18 + idx * 2, pnl))
-            trades.add(0, TradeRecord("T${(tradeSeq++).toString().padStart(7, '0')}", bOrder, code, OrderSide.BUY, buyP.roundTo(2), qty, buyP * qty * s.fxToCny, fee * 0.4, "10:12", 18 + idx * 2, 0.0))
+            trades.add(0, TradeRecord("T${(tradeSeq++).toString().padStart(7, '0')}", sOrder, code, OrderSide.SELL, sellP.roundTo(2), qty, sellP * qty * s.fxToCny, fee, "14:26", histDay, pnl))
+            trades.add(0, TradeRecord("T${(tradeSeq++).toString().padStart(7, '0')}", bOrder, code, OrderSide.BUY, buyP.roundTo(2), qty, buyP * qty * s.fxToCny, fee * 0.4, "10:12", histDay, 0.0))
             closedTotal += 1
             if (pnl > 0) { closedWins += 1; closedProfitSum += pnl } else closedLossSum += -pnl
             netRealized += pnl
@@ -590,6 +609,8 @@ class TradingEngine private constructor(
             equityCurve.add(EquityPoint(dates[i], eq, bench))
             if (i == n - 1) benchmarkCumPct = (bench / capital - 1.0) * 100.0
         }
+        benchmarkDayStartPct = benchmarkCumPct
+        lastBenchmarkTick = -1L
 
         // Intraday equity up to current minute, matching live equity
         for (m in 0..market.simMinute) {
@@ -606,12 +627,18 @@ class TradingEngine private constructor(
         cashCny = snap.cashCny
         positions.clear()
         snap.positions.forEach { positions[it.code] = it }
-        orders.clear(); orders.addAll(snap.orders)
-        trades.clear(); trades.addAll(snap.trades)
+        orders.clear(); orders.addAll(snap.orders.take(500))
+        trades.clear(); trades.addAll(snap.trades.take(500))
         equityCurve.clear(); equityCurve.addAll(snap.equityCurve)
         intradayEquity.clear(); intradayEquity.addAll(snap.intradayEquity)
         prevDayEquity = snap.prevDayEquity
         benchmarkCumPct = snap.benchmarkAnchor
+        benchmarkDayStartPct = if (snap.benchmarkDayStartPct != 0.0 || snap.benchmarkAnchor == 0.0) {
+            snap.benchmarkDayStartPct
+        } else {
+            snap.benchmarkAnchor
+        }
+        lastBenchmarkTick = -1L
         realizedTodayCny = snap.realizedTodayCny
         totalFeesCny = snap.totalFeesCny
         closedWins = snap.closedWins
@@ -624,7 +651,12 @@ class TradingEngine private constructor(
             if (digits >= maxOrder) maxOrder = digits + 1
         }
         orderSeq = maxOrder
-        tradeSeq = max(orderSeq + 100, tradeSeq)
+        var maxTrade = tradeSeq
+        for (t in snap.trades) {
+            val digits = t.id.filter { it.isDigit() }.toLongOrNull() ?: 0L
+            if (digits >= maxTrade) maxTrade = digits + 1
+        }
+        tradeSeq = max(maxOrder + 100, maxTrade)
     }
 
     companion object {
@@ -645,15 +677,15 @@ class TradingEngine private constructor(
             prices: Map<String, Double> = emptyMap(),
             restoreSavedPrices: Boolean = true,
         ): TradingEngine {
-            market.restorePricesAndClock(snap.simMinute, snap.dayIndex, if (restoreSavedPrices) prices else emptyMap())
-            market.calendarY = snap.calendarY
-            market.calendarM = snap.calendarM
-            market.calendarD = snap.calendarD
-            val engine = TradingEngine(snap.initialCapital, snap.cashCny)
-            engine.restoreFrom(snap)
+            // 过滤已下架的持仓标的，避免旧存档产生无法估值/无法交易的幽灵持仓
+            val validSnap = snap.copy(positions = snap.positions.filter { market.stocks.containsKey(it.code) })
+            market.restorePricesAndClock(validSnap.simMinute, validSnap.dayIndex, if (restoreSavedPrices) prices else emptyMap())
+            market.calendarY = validSnap.calendarY
+            market.calendarM = validSnap.calendarM
+            market.calendarD = validSnap.calendarD
+            val engine = TradingEngine(validSnap.initialCapital, validSnap.cashCny)
+            engine.restoreFrom(validSnap)
             return engine
         }
     }
 }
-
-private fun MarketEngine.pointsForClock(): List<Int> = (0..simMinute).toList()

@@ -66,7 +66,7 @@ private fun parseWeight(raw: String?): FontWeight {
 
 private fun parseStyle(raw: String?): FontStyle = if (raw?.trim()?.lowercase() == "italic") FontStyle.Italic else FontStyle.Normal
 
-private fun parseUnicodeRanges(raw: String?): List<IntRange> {
+internal fun parseUnicodeRanges(raw: String?): List<IntRange> {
     if (raw == null) return emptyList()
     val out = mutableListOf<IntRange>()
     val tokens = raw.split(',')

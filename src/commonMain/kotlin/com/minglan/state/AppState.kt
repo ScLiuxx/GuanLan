@@ -109,10 +109,28 @@ class AppState private constructor(
     }
 
     fun updateSettings(transform: (AppSettingsData) -> AppSettingsData) {
+        val prev = settings
         settings = transform(settings)
         market.liveEnabled = settings.liveEnabled
         market.speedIndex = settings.speedIndex
+        // 关闭真实行情时立即同步断开状态，避免主循环在轮询循环清理前先调用 doTick 触发误日结
+        if (prev.useRealData && !settings.useRealData) detachRealData()
         save()
+    }
+
+    /** 断开真实行情并回退本地模拟：清理真实图表缓存并把收盘时刻回拨到可继续模拟的时段。 */
+    private fun detachRealData() {
+        if (market.realConnected || market.realOrderBook.isNotEmpty()) {
+            market.realConnected = false
+            market.realFetching = false
+            market.realOrderBook.clear()
+            market.realKlineLoaded.clear()
+            market.realIntradayLoaded.clear()
+            market.realFiveDayLoaded.clear()
+            market.simMinute = market.simMinute.coerceIn(20, 180)
+        }
+        realWarmupDone = false
+        lastRealDetailCode = null
     }
 
     fun openDetail(code: String) {
@@ -175,24 +193,25 @@ class AppState private constructor(
     fun doTick() {
         market.tick()
         val filled = trading.onMarketTick(market, settings.tPlusOne)
-        for (o in filled.take(2)) {
-            val s = market.stocks[o.code]
-            notify("限价委托成交：${o.side.label} ${s?.name ?: o.code} ${o.filledQty}股 @ ${o.avgFillPrice}")
-        }
-        if (filled.size > 2) notify("另有 ${filled.size - 2} 笔挂单同步成交")
+        notifyFills(filled)
         saveTickCounter++
-        if (saveTickCounter % 8 == 0) save()
+        if (saveTickCounter % 20 == 0) save()
     }
 
     fun doRealMarketTick() {
         val filled = trading.onMarketTick(market, settings.tPlusOne)
+        notifyFills(filled)
+        saveTickCounter++
+        if (saveTickCounter % 20 == 0) save()
+    }
+
+    private fun notifyFills(filled: List<com.minglan.model.OrderRecord>) {
+        if (filled.isEmpty()) return
         for (o in filled.take(2)) {
             val s = market.stocks[o.code]
             notify("限价委托成交：${o.side.label} ${s?.name ?: o.code} ${o.filledQty}股 @ ${o.avgFillPrice}")
         }
         if (filled.size > 2) notify("另有 ${filled.size - 2} 笔挂单同步成交")
-        saveTickCounter++
-        if (saveTickCounter % 20 == 0) save()
     }
 
     /**
@@ -208,18 +227,8 @@ class AppState private constructor(
         while (true) {
             val s = settings
             if (!s.useRealData) {
-                if (market.realConnected || market.realOrderBook.isNotEmpty()) {
-                    market.realConnected = false
-                    market.realFetching = false
-                    market.realOrderBook.clear()
-                    market.realKlineLoaded.clear()
-                    market.realIntradayLoaded.clear()
-                    market.realFiveDayLoaded.clear()
-                    market.simMinute = market.simMinute.coerceIn(20, 180)
-                }
+                detachRealData()
                 market.realStatusText = "本地多因子模拟行情"
-                realWarmupDone = false
-                lastRealDetailCode = null
                 failStreak = 0
                 detailJob?.cancel()
                 warmUpJob?.cancel()
@@ -228,6 +237,12 @@ class AppState private constructor(
             }
 
             if (!s.liveEnabled) {
+                detailJob?.cancel()
+                detailJob = null
+                warmUpJob?.cancel()
+                warmUpJob = null
+                realWarmupDone = false
+                lastRealDetailCode = null
                 market.realStatusText = if (market.realConnected) "腾讯实时行情已暂停刷新" else "行情推送已暂停"
                 delay(500)
                 continue
@@ -267,24 +282,44 @@ class AppState private constructor(
 
             if (market.realConnected) {
                 val curDetail = detailCode
-                val detailDue = curDetail != null && (curDetail != lastRealDetailCode || cycle - lastDetailSyncCycle >= 30)
-                if (detailDue && detailJob?.isActive != true) {
-                    lastRealDetailCode = curDetail
-                    lastDetailSyncCycle = cycle
-                    detailJob = launch {
-                        TencentDataSource.syncStockCharts(market, curDetail)
+                if (curDetail == null) {
+                    if (lastRealDetailCode != null) {
+                        detailJob?.cancel()
+                        detailJob = null
+                        lastRealDetailCode = null
+                    }
+                } else {
+                    val detailDue = curDetail != lastRealDetailCode || cycle - lastDetailSyncCycle >= 30
+                    if (detailDue && !(detailJob?.isActive == true && lastRealDetailCode == curDetail)) {
+                        // 切换标的时取消旧请求，立即同步新标的，避免被上一只股票的慢请求阻塞
+                        detailJob?.cancel()
+                        lastRealDetailCode = curDetail
+                        lastDetailSyncCycle = cycle
+                        detailJob = launch {
+                            try {
+                                TencentDataSource.syncStockCharts(market, curDetail)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Throwable) {
+                            }
+                        }
                     }
                 }
                 if (!realWarmupDone && warmUpJob?.isActive != true) {
                     realWarmupDone = true
                     warmUpJob = launch {
-                        TencentDataSource.warmUpUniverse(market, detailCode ?: market.watchlist.firstOrNull())
+                        try {
+                            TencentDataSource.warmUpUniverse(market, detailCode ?: market.watchlist.firstOrNull())
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            realWarmupDone = false
+                            throw e
+                        } catch (_: Throwable) {
+                            realWarmupDone = false
+                        }
                     }
                 }
-            } else if (failStreak >= 3) {
-                // 网络不可达时维持模拟行情运行，避免界面静止
-                doTick()
             }
+            // 注：离线回退时的模拟撮合统一由 App.kt 主循环调用 doTick() 驱动，此处不再重复 tick
 
             cycle = (cycle + 1) % 1000000
             delay(if (!market.realConnected && failStreak >= 3) 900L else 500L)
@@ -294,6 +329,9 @@ class AppState private constructor(
     fun settleNextDay(auto: Boolean = false) {
         val r = trading.settleNextDay(market)
         notify(if (auto) "交易时段已结束，自动进入下一交易日（T+1 已解冻）" else r.message)
+        orderConfirm = null
+        // 日结后真实图表缓存已失效，重新预热并立即同步当前详情
+        realWarmupDone = false
         lastRealDetailCode = null
         lastDetailSyncCycle = -1000
         save()
@@ -303,6 +341,8 @@ class AppState private constructor(
         trading.resetToDemo(market, capital, seedPositions)
         orderConfirm = null
         showResetDialog = false
+        lastRealDetailCode = null
+        lastDetailSyncCycle = -1000
         notify(if (seedPositions) "账户已重置：${(capital / 10000).toInt()}万初始资金并注入示例组合" else "账户已重置为纯现金 ${(capital / 10000).toInt()}万")
         save()
     }

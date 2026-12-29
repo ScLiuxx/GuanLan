@@ -4,6 +4,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +61,7 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -145,6 +148,13 @@ fun GlobalOverlays(
         val queryState = remember { TextFieldState("") }
         val query = queryState.text.toString()
         var mktFilter by remember { mutableStateOf("全部") }
+        // 每次重新打开选股/搜索弹窗时清空上次的关键词与市场筛选，避免残留干扰
+        LaunchedEffect(appState.pickerMode) {
+            if (appState.pickerMode != null) {
+                queryState.setTextAndPlaceCursorAtEnd("")
+                mktFilter = "全部"
+            }
+        }
 
         val mode = lastPickerMode ?: PickerMode.SELECT_DETAIL
         val filtered = market.stocks.values.filter { s ->
@@ -158,7 +168,10 @@ fun GlobalOverlays(
                 else -> true
             }
             matchesQ && matchesM
-        }
+        }.sortedWith(
+            compareByDescending<com.minglan.model.Stock> { market.watchlist.contains(it.code) }
+                .thenByDescending { it.totalCapYi }
+        )
 
         Column(
             modifier = Modifier
@@ -181,6 +194,17 @@ fun GlobalOverlays(
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        TextButton(
+                            text = "清空",
+                            onClick = { queryState.setTextAndPlaceCursorAtEnd("") },
+                            minWidth = 44.dp,
+                            minHeight = 28.dp,
+                            insideMargin = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                } else null,
             )
             Spacer(Modifier.height(10.dp))
             Row(
@@ -203,6 +227,20 @@ fun GlobalOverlays(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
                 contentPadding = PaddingValues(vertical = 8.dp),
             ) {
+                if (filtered.isEmpty()) {
+                    item(key = "search_empty") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "未找到匹配的标的，试试其他名称/代码/板块关键词",
+                                fontSize = 13.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                    }
+                }
                 items(filtered, key = { it.code }) { s ->
                     val watched = market.watchlist.contains(s.code)
                     Surface(
@@ -528,7 +566,7 @@ fun GlobalOverlays(
                 insideMargin = PaddingValues(16.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("明澜智投 Pro · 模拟交易终端", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface)
+                Text("明澜智投 Pro v1.2.0 · 模拟交易终端", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "UI 与动效基于 Miuix 0.9.5-rc07（Glass 毛玻璃、Squircle 连续圆角、Folme 弹簧物理、miuix-nav 一镜到底、Variable Symbol 动态字重）· Compose Multiplatform（Android / Web Wasm）。\n行情来自腾讯财经公开接口（分时/日K/五档受免费源覆盖范围限制），交易撮合、持仓与资讯快讯为本地模拟，仅用于学习与模拟练习，不构成任何投资建议。",
@@ -578,8 +616,9 @@ fun GlobalOverlays(
                         role = GlassDialogButtonRole.Primary,
                         onClick = {
                             appState.orderConfirm = null
-                            appState.executeOrder(p.code, p.side, p.type, p.price, p.qty)
-                            if (appState.quickTradeRequest != null) appState.quickTradeRequest = null
+                            val ok = appState.executeOrder(p.code, p.side, p.type, p.price, p.qty)
+                            // 仅当委托成功受理时才收起快速交易弹窗；失败时保留面板便于修改后重试
+                            if (ok && appState.quickTradeRequest != null) appState.quickTradeRequest = null
                         },
                     ) {
                         Text("确认下单", style = MiuixTheme.textStyles.button)
@@ -610,6 +649,7 @@ fun GlobalOverlays(
                 role = GlassDialogButtonRole.Primary,
                 onClick = {
                     appState.showSettleDialog = false
+                    appState.showSettings = false
                     appState.settleNextDay(false)
                 },
             ) {
@@ -656,7 +696,10 @@ fun GlobalOverlays(
                 GlassDialogButton(
                     modifier = Modifier.weight(1f),
                     role = GlassDialogButtonRole.Destructive,
-                    onClick = { appState.resetAccount(capital, seed) },
+                    onClick = {
+                        appState.showSettings = false
+                        appState.resetAccount(capital, seed)
+                    },
                 ) {
                     Text("确认重置", style = MiuixTheme.textStyles.button)
                 }

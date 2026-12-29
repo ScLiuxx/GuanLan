@@ -318,7 +318,6 @@ class MarketEngine {
             val lower = stock.prevClose * (1.0 - if (stock.hasPriceLimit) stock.limitPct else 0.3)
             p = p.coerceIn(lower, upper)
             raw.add(p)
-            if (progress < -1.0) break
         }
         val scaleAdjust = endPrice - raw.last()
         val points = ArrayList<PricePoint>(targetMinute + 1)
@@ -619,7 +618,7 @@ class MarketEngine {
     }
 
     fun restorePricesAndClock(savedMinute: Int, savedDay: Int, prices: Map<String, Double>) {
-        simMinute = savedMinute.coerceIn(1, 241)
+        simMinute = savedMinute.coerceIn(0, 241)
         dayIndex = savedDay
         for ((code, savedPrice) in prices) {
             val s = stocks[code] ?: continue
@@ -663,12 +662,18 @@ class MarketEngine {
         calendarD = newCalendar.third
         dayIndex += 1
         simMinute = 0
+        // 日结后清空真实图表缓存标记，待联网时由行情循环重新拉取当前真实交易日数据
+        realIntradayLoaded.clear()
+        realFiveDayLoaded.clear()
+        realKlineLoaded.clear()
         for (s in stocks.values) {
             val fullToday = fullTodayByStock[s.code] ?: emptyList()
-            val prevDays = s.fiveDay.drop(49)
-            val shifted = fullToday.filterIndexed { idx, _ -> idx % 5 == 0 || idx == fullToday.lastIndex }
+            // 保留最近 3 个完整交易日（3×241 个分钟槽），把今日完整分时平移为第 4 天（槽位 3）
+            val prevDays = s.fiveDay.take(723)
+            val shifted = fullToday
+                .filter { it.minuteIndex in 0..240 }
                 .map { it.copy(minuteIndex = 3 * 241 + it.minuteIndex) }
-            s.fiveDay = (prevDays + shifted).takeLast(196)
+            s.fiveDay = (prevDays + shifted).takeLast(964)
             val oldClose = s.price
             val completedCandle = Candle(prevDateLabel, s.open, s.high, s.low, oldClose, s.volume)
             s.prevClose = oldClose
