@@ -194,6 +194,7 @@ fun TradeScreen(
                                         appState.pickerSourceQuick = false
                                         appState.pickerMode = PickerMode.SELECT_FOR_TRADE
                                     },
+                                    onSideChange = { currentSide = it },
                                 )
                             }
 
@@ -245,6 +246,7 @@ fun TradeScreen(
                                     appState.pickerSourceQuick = false
                                     appState.pickerMode = PickerMode.SELECT_FOR_TRADE
                                 },
+                                onSideChange = { currentSide = it },
                             )
                         }
                     }

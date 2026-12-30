@@ -548,16 +548,19 @@ class TradingEngine private constructor(
         )
         var costSum = 0.0
         val scale = capital / 1_000_000.0
-        val adjustedLots = list.map { sp ->
-            val s = market.stocks[sp.code] ?: return@map sp
-            val scaledShares = if (scale < 1.0) max(s.lotSize, ((sp.shares * scale) / s.lotSize).toInt() * s.lotSize) else sp.shares
-            sp.copy(shares = scaledShares)
-        }
-        for (sp in adjustedLots) {
+        var remainingBudget = capital
+        for (sp in list) {
             val s = market.stocks[sp.code] ?: continue
+            var shares = if (scale < 1.0) max(s.lotSize, ((sp.shares * scale) / s.lotSize).toInt() * s.lotSize) else sp.shares
             val avgCostCny = s.price * s.fxToCny * sp.costFactor
-            positions[sp.code] = Position(sp.code, sp.shares, 0, avgCostCny)
-            costSum += avgCostCny * sp.shares
+            // 小本金（如 10 万）下若整手成本超出剩余本金则逐手缩减/跳过，避免注入后现金为负
+            while (shares > 0 && avgCostCny * shares > remainingBudget + 0.01) {
+                shares -= s.lotSize
+            }
+            if (shares <= 0) continue
+            positions[sp.code] = Position(sp.code, shares, 0, avgCostCny)
+            costSum += avgCostCny * shares
+            remainingBudget -= avgCostCny * shares
         }
 
         // 3 closed round-trip trades for realistic closed-trade statistics
@@ -675,11 +678,10 @@ class TradingEngine private constructor(
             snap: AccountSnapshot,
             market: MarketEngine,
             prices: Map<String, Double> = emptyMap(),
-            restoreSavedPrices: Boolean = true,
         ): TradingEngine {
             // 过滤已下架的持仓标的，避免旧存档产生无法估值/无法交易的幽灵持仓
             val validSnap = snap.copy(positions = snap.positions.filter { market.stocks.containsKey(it.code) })
-            market.restorePricesAndClock(validSnap.simMinute, validSnap.dayIndex, if (restoreSavedPrices) prices else emptyMap())
+            market.restorePricesAndClock(validSnap.simMinute, validSnap.dayIndex, prices)
             market.calendarY = validSnap.calendarY
             market.calendarM = validSnap.calendarM
             market.calendarD = validSnap.calendarD

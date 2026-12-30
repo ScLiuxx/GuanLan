@@ -71,6 +71,7 @@ fun OrderTicketPanel(
     onSwitchStock: () -> Unit,
     closeSheetOnSuccess: Boolean = false,
     modifier: Modifier = Modifier,
+    onSideChange: (OrderSide) -> Unit = {},
 ) {
     val finance = LocalFinanceColors.current
     val market = appState.market
@@ -133,9 +134,11 @@ fun OrderTicketPanel(
     Column(modifier = modifier.fillMaxWidth()) {
         // 买卖切换按钮
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val buySelected = side == OrderSide.BUY
             Button(
-                onClick = { side = OrderSide.BUY },
+                onClick = {
+                    side = OrderSide.BUY
+                    onSideChange(OrderSide.BUY)
+                },
                 modifier = Modifier.weight(1f),
                 minHeight = 44.dp,
                 cornerRadius = 14.dp,
@@ -144,7 +147,10 @@ fun OrderTicketPanel(
                 Text("买入", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = buyBtnFg)
             }
             Button(
-                onClick = { side = OrderSide.SELL },
+                onClick = {
+                    side = OrderSide.SELL
+                    onSideChange(OrderSide.SELL)
+                },
                 modifier = Modifier.weight(1f),
                 minHeight = 44.dp,
                 cornerRadius = 14.dp,

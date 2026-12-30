@@ -315,7 +315,7 @@ fun MingLanApp(textStyles: TextStyles = MiuixTheme.textStyles) {
                                 code = route.code,
                                 appState = appState,
                                 backdrop = backdrop,
-                                onClose = { backStack.removeLastOrNull() },
+                                onClose = { if (backStack.size > 1) backStack.removeLastOrNull() },
                             )
                         }
                     }
@@ -324,12 +324,12 @@ fun MingLanApp(textStyles: TextStyles = MiuixTheme.textStyles) {
                 PredictiveBackGate(
                     enabled = predictiveBack,
                     backEnabled = backStack.size > 1 && !anyOverlayOpen,
-                    onBack = { backStack.removeLastOrNull() },
+                    onBack = { if (backStack.size > 1) backStack.removeLastOrNull() },
                 ) {
                     NavDisplay(
                         backStack = backStack,
                         modifier = Modifier.fillMaxSize(),
-                        onBack = { backStack.removeLastOrNull() },
+                        onBack = { if (backStack.size > 1) backStack.removeLastOrNull() },
                         transition = NavTransitions.expansion(
                             containerColor = MiuixTheme.colorScheme.background,
                             cornerRadius = 28.dp,
@@ -426,24 +426,25 @@ private fun dismissTopOverlay(appState: AppState): Boolean = when {
         appState.orderConfirm = null
         true
     }
-    appState.quickTradeRequest != null -> {
-        appState.quickTradeRequest = null
-        true
-    }
-    appState.selectedIndexId != null -> {
-        appState.selectedIndexId = null
-        true
-    }
-    appState.pickerMode != null -> {
-        appState.pickerMode = null
-        true
-    }
     appState.showResetDialog -> {
         appState.showResetDialog = false
         true
     }
     appState.showSettleDialog -> {
         appState.showSettleDialog = false
+        true
+    }
+    // 选股/搜索弹窗层叠在快速交易之上，先关闭最上层
+    appState.pickerMode != null -> {
+        appState.pickerMode = null
+        true
+    }
+    appState.selectedIndexId != null -> {
+        appState.selectedIndexId = null
+        true
+    }
+    appState.quickTradeRequest != null -> {
+        appState.quickTradeRequest = null
         true
     }
     appState.showSettings -> {

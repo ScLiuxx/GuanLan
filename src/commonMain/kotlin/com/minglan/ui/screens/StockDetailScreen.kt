@@ -105,7 +105,7 @@ fun StockDetailScreen(
     val stock = market.stocks[code]
 
     if (stock == null) {
-        onClose()
+        LaunchedEffect(code) { onClose() }
         return
     }
 

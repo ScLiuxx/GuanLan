@@ -332,13 +332,21 @@ private fun PortfolioCurveCard(
     val trading = appState.trading
     val finance = LocalFinanceColors.current
     val equity = trading.totalEquityCny(market)
+    val benchToday = trading.benchmarkTodayPct()
 
-    val curvePoints = remember(rangeIndex, trading.equityCurve.size, equity, trading.intradayEquity.size) {
+    val curvePoints = remember(
+        rangeIndex,
+        trading.equityCurve.size,
+        equity,
+        trading.intradayEquity.size,
+        trading.prevDayEquity,
+        trading.benchmarkCumPct,
+        benchToday,
+    ) {
         when (rangeIndex) {
             0 -> {
                 val intra = trading.intradayEquity.toList()
                 val base = trading.prevDayEquity
-                val benchToday = trading.benchmarkTodayPct()
                 if (intra.size < 2) {
                     listOf(
                         EquityPoint("09:30", base, base),
@@ -352,7 +360,7 @@ private fun PortfolioCurveCard(
                     intra.mapIndexed { i, v ->
                         val progress = i.toDouble() / intra.lastIndex.coerceAtLeast(1)
                         EquityPoint(
-                            label = tradingTimeLabel(i * 241 / intra.lastIndex.coerceAtLeast(1)),
+                            label = tradingTimeLabel(i),
                             equity = v,
                             benchmark = base * (1.0 + (benchToday / 100.0) * progress),
                         )

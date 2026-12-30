@@ -320,8 +320,10 @@ class MarketEngine {
         // Previous 4 days intraday (49 sample points spaced 5 trading minutes), encoded minuteIndex = d*241 + m
         val fiveDay = ArrayList<PricePoint>(4 * 49)
         for (d in 0 until 4) {
-            val dayClose = daily[119 - (3 - d)].close
-            val startP = if (d == 0) daily[115].open else daily[115 + d].open
+            // daily[115..118] 为昨日及之前 4 个交易日，daily[119] 是今日 K 线
+            val dayCandle = daily[115 + d]
+            val dayClose = dayCandle.close
+            val startP = dayCandle.open
             val dayPoints = ArrayList<PricePoint>(49)
             var p = startP
             var daySum = 0.0
@@ -699,13 +701,16 @@ class MarketEngine {
         dayIndex = savedDay
         for ((code, savedPrice) in prices) {
             val s = stocks[code] ?: continue
-            val openP = (s.open / s.price * savedPrice).roundTo(s.decimals)
-            val prevP = (s.prevClose / s.price * savedPrice).roundTo(s.decimals)
+            val ratio = savedPrice / s.price
+            val openP = (s.open * ratio).roundTo(s.decimals)
+            val prevP = (s.prevClose * ratio).roundTo(s.decimals)
+            val highP = (s.high * ratio).roundTo(s.decimals)
+            val lowP = (s.low * ratio).roundTo(s.decimals)
             s.price = savedPrice
             s.prevClose = prevP
             s.open = openP
-            s.high = max(s.high, savedPrice).roundTo(s.decimals)
-            s.low = min(s.low, savedPrice).roundTo(s.decimals)
+            s.high = max(highP, savedPrice).roundTo(s.decimals)
+            s.low = min(lowP, savedPrice).roundTo(s.decimals)
             val intra = generateIntraday(s, Random(code.hashCode() + savedDay), 0.0014, simMinute, savedPrice)
             s.points = intra.first
             s.high = max(s.high, intra.second).roundTo(s.decimals)
@@ -745,8 +750,10 @@ class MarketEngine {
         realKlineLoaded.clear()
         for (s in stocks.values) {
             val fullToday = fullTodayByStock[s.code] ?: emptyList()
-            // 保留最近 3 个完整交易日（3×241 个分钟槽），把今日完整分时平移为第 4 天（槽位 3）
-            val prevDays = s.fiveDay.take(723)
+            // 保留最近 3 个完整交易日（槽位 1..3）并前移到槽位 0..2，把今日完整分时放到槽位 3
+            val prevDays = s.fiveDay
+                .filter { it.minuteIndex in 241 until 4 * 241 }
+                .map { it.copy(minuteIndex = it.minuteIndex - 241) }
             val shifted = fullToday
                 .filter { it.minuteIndex in 0..240 }
                 .map { it.copy(minuteIndex = 3 * 241 + it.minuteIndex) }

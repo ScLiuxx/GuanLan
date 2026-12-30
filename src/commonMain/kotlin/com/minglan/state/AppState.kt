@@ -15,10 +15,13 @@ import com.minglan.model.OrderSide
 import com.minglan.model.OrderType
 import com.minglan.platform.PlatformBridge
 import com.minglan.util.formatTradeDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
@@ -147,6 +150,7 @@ class AppState private constructor(
     }
 
     fun openQuickTrade(code: String, side: OrderSide, price: Double? = null, type: OrderType = OrderType.LIMIT) {
+        lastTradeSide = side
         quickTradeRequest = TicketRequest(code, side, price, type, ++ticketSeq)
     }
 
@@ -163,6 +167,7 @@ class AppState private constructor(
     }
 
     fun updateQuickTrade(code: String, side: OrderSide, price: Double? = null, type: OrderType = OrderType.LIMIT) {
+        lastTradeSide = side
         quickTradeRequest = TicketRequest(code, side, price, type, ++ticketSeq)
     }
 
@@ -222,7 +227,13 @@ class AppState private constructor(
             val mapping = LinkedHashMap<String, String>()
             for (st in market.stocks.values) mapping[TencentDataSource.quoteCodeOf(st)] = st.code
             for (iq in market.indices) TencentDataSource.indexTcodes[iq.id]?.let { mapping[it] = iq.id }
-            val quotes = runCatching { TencentDataSource.fetchQuotes(mapping) }.getOrDefault(emptyMap())
+            val quotes = try {
+                TencentDataSource.fetchQuotes(mapping)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                emptyMap()
+            }
             if (quotes.size >= 5) {
                 applyQuotesSnapshot(quotes)
                 market.realConnected = true
@@ -230,16 +241,23 @@ class AppState private constructor(
                 market.realStatusText = "腾讯财经实时行情 · 已连接"
                 val cur = detailCode
                 if (cur != null) {
-                    runCatching { TencentDataSource.syncStockCharts(market, cur, force = true) }
+                    try {
+                        TencentDataSource.syncStockCharts(market, cur, force = true)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                    }
                 }
                 notify("已刷新 ${quotes.size} 只标的实时行情")
             } else {
                 notify("腾讯行情暂不可达，请稍后重试或使用本地模拟行情")
             }
         } finally {
-            // 保留最短指示时长，避免网络极快时指示器一闪而过
-            delay(280)
-            marketRefreshing = false
+            // 保留最短指示时长，避免网络极快时指示器一闪而过；页面切换取消协程时也必须复位状态
+            withContext(NonCancellable) {
+                delay(280)
+                marketRefreshing = false
+            }
         }
     }
 
@@ -249,6 +267,7 @@ class AppState private constructor(
      */
     private fun applyQuotesSnapshot(quotes: Map<String, TencentDataSource.QuoteSnap>) {
         if (quotes.isEmpty()) return
+        TencentDataSource.syncCalendarFromQuotes(market, quotes.values)
         val ordered = LinkedHashMap<String, TencentDataSource.QuoteSnap>(quotes.size)
         val focus = market.chartFocusCode
         if (focus != null) quotes[focus]?.let { ordered[focus] = it }
@@ -450,7 +469,6 @@ class AppState private constructor(
                             parsed.account,
                             market,
                             parsed.prices,
-                            restoreSavedPrices = !parsed.settings.useRealData,
                         )
                     }.getOrNull()
                     if (trading != null) {

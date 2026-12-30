@@ -135,6 +135,7 @@ fun GlobalOverlays(
                         appState.pickerMode = PickerMode.SELECT_FOR_TRADE
                     },
                     closeSheetOnSuccess = true,
+                    onSideChange = { appState.lastTradeSide = it },
                 )
             }
         }
@@ -259,7 +260,7 @@ fun GlobalOverlays(
                                         val req = appState.quickTradeRequest
                                         appState.updateQuickTrade(
                                             code = s.code,
-                                            side = req?.side ?: OrderSide.BUY,
+                                            side = appState.lastTradeSide,
                                             price = null,
                                             type = req?.type ?: OrderType.LIMIT,
                                         )
@@ -615,41 +616,51 @@ fun GlobalOverlays(
         val p = appState.orderConfirm
         if (p != null) {
             val st = market.stocks[p.code]
-            val f = trading.feeBreakdown(st ?: return@GlassDialog, p.side, p.price, p.qty)
-            val estAmount = p.price * p.qty * st.fxToCny
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    "${if (p.side == OrderSide.BUY) "买入" else "卖出"}  ${st.name}（${st.code}）",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (p.side == OrderSide.BUY) finance.up else finance.down,
-                )
-                Spacer(Modifier.height(10.dp))
-                ConfirmLine("委托方式", p.type.label)
-                ConfirmLine("委托价格", if (p.type == OrderType.MARKET) "市价（参考 ${st.price.fixed(st.decimals)}）" else p.price.fixed(st.decimals))
-                ConfirmLine("委托数量", "${p.qty} 股")
-                ConfirmLine("预估金额", formatCny(estAmount))
-                ConfirmLine("预估税费", formatCny(f.total))
-                Spacer(Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                    GlassDialogButton(
-                        modifier = Modifier.weight(1f),
-                        role = GlassDialogButtonRole.Normal,
-                        onClick = { appState.orderConfirm = null },
-                    ) {
-                        Text("取消", style = MiuixTheme.textStyles.button)
-                    }
-                    GlassDialogButton(
-                        modifier = Modifier.weight(1f),
-                        role = GlassDialogButtonRole.Primary,
-                        onClick = {
-                            appState.orderConfirm = null
-                            val ok = appState.executeOrder(p.code, p.side, p.type, p.price, p.qty)
-                            // 仅当委托成功受理时才收起快速交易弹窗；失败时保留面板便于修改后重试
-                            if (ok && appState.quickTradeRequest != null) appState.quickTradeRequest = null
-                        },
-                    ) {
-                        Text("确认下单", style = MiuixTheme.textStyles.button)
+            if (st == null) {
+                GlassDialogButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    role = GlassDialogButtonRole.Normal,
+                    onClick = { appState.orderConfirm = null },
+                ) {
+                    Text("标的已不可用，关闭", style = MiuixTheme.textStyles.button)
+                }
+            } else {
+                val f = trading.feeBreakdown(st, p.side, p.price, p.qty)
+                val estAmount = p.price * p.qty * st.fxToCny
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "${if (p.side == OrderSide.BUY) "买入" else "卖出"}  ${st.name}（${st.code}）",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (p.side == OrderSide.BUY) finance.up else finance.down,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    ConfirmLine("委托方式", p.type.label)
+                    ConfirmLine("委托价格", if (p.type == OrderType.MARKET) "市价（参考 ${st.price.fixed(st.decimals)}）" else p.price.fixed(st.decimals))
+                    ConfirmLine("委托数量", "${p.qty} 股")
+                    ConfirmLine("预估金额", formatCny(estAmount))
+                    ConfirmLine("预估税费", formatCny(f.total))
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        GlassDialogButton(
+                            modifier = Modifier.weight(1f),
+                            role = GlassDialogButtonRole.Normal,
+                            onClick = { appState.orderConfirm = null },
+                        ) {
+                            Text("取消", style = MiuixTheme.textStyles.button)
+                        }
+                        GlassDialogButton(
+                            modifier = Modifier.weight(1f),
+                            role = GlassDialogButtonRole.Primary,
+                            onClick = {
+                                appState.orderConfirm = null
+                                val ok = appState.executeOrder(p.code, p.side, p.type, p.price, p.qty)
+                                // 仅当委托成功受理时才收起快速交易弹窗；失败时保留面板便于修改后重试
+                                if (ok && appState.quickTradeRequest != null) appState.quickTradeRequest = null
+                            },
+                        ) {
+                            Text("确认下单", style = MiuixTheme.textStyles.button)
+                        }
                     }
                 }
             }
@@ -709,7 +720,7 @@ fun GlobalOverlays(
                 checked = seed,
                 onCheckedChange = { seed = it },
                 title = "注入示例持仓组合",
-                summary = "附带 4 只初始持仓、历史净值曲线与成交记录，开箱即体验",
+                summary = "附带示例初始持仓、历史净值曲线与成交记录，开箱即体验",
                 insideMargin = PaddingValues(horizontal = 0.dp, vertical = 12.dp),
             )
             Spacer(Modifier.height(12.dp))
@@ -750,7 +761,13 @@ private fun GlobalSearchOverlay(appState: AppState) {
     val listState = rememberLazyListState()
 
     LaunchedEffect(open) {
-        if (open) mktFilter = "全部"
+        if (open) {
+            mktFilter = "全部"
+            queryState.setTextAndPlaceCursorAtEnd("")
+            if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
+                listState.scrollToItem(0)
+            }
+        }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {

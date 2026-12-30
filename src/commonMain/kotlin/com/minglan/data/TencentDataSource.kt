@@ -74,6 +74,7 @@ object TencentDataSource {
         val turnoverRate: Double?,
         val bids: List<OrderBookLevel>,
         val asks: List<OrderBookLevel>,
+        val tradeDate: String? = null,
     )
 
     fun quoteCodeOf(stock: Stock): String = when (stock.market) {
@@ -90,6 +91,28 @@ object TencentDataSource {
     }
 
     private fun String?.toD(): Double = this?.trim()?.toDoubleOrNull() ?: 0.0
+
+    /** 从腾讯行情时间戳（20261230110751 / 2026/12/30 10:52:48 / 2026-12-29 16:00:01）提取 yyyyMMdd */
+    private fun parseQuoteDate(raw: String?): String? {
+        val digits = raw?.filter { it.isDigit() } ?: return null
+        if (digits.length < 8) return null
+        val y = digits.substring(0, 4).toIntOrNull() ?: return null
+        val m = digits.substring(4, 6).toIntOrNull() ?: return null
+        val d = digits.substring(6, 8).toIntOrNull() ?: return null
+        if (y !in 2000..2100 || m !in 1..12 || d !in 1..31) return null
+        return digits.substring(0, 8)
+    }
+
+    /** 真实行情模式下用最新交易日校准页头日期，避免一直显示模拟日历的初始日期 */
+    fun syncCalendarFromQuotes(market: MarketEngine, quotes: Collection<QuoteSnap>) {
+        val latest = quotes.mapNotNull { it.tradeDate }.maxOrNull() ?: return
+        val y = latest.substring(0, 4).toIntOrNull() ?: return
+        val m = latest.substring(4, 6).toIntOrNull() ?: return
+        val d = latest.substring(6, 8).toIntOrNull() ?: return
+        if (market.calendarY != y) market.calendarY = y
+        if (market.calendarM != m) market.calendarM = m
+        if (market.calendarD != d) market.calendarD = d
+    }
 
     suspend fun fetchQuotes(mapping: Map<String, String>): Map<String, QuoteSnap> {
         if (mapping.isEmpty()) return emptyMap()
@@ -154,6 +177,7 @@ object TencentDataSource {
                     turnoverRate = if (rawTurn > 0.0) rawTurn else null,
                     bids = bids,
                     asks = asks,
+                    tradeDate = parseQuoteDate(vals.getOrNull(30)),
                 )
             }
         }
@@ -259,7 +283,13 @@ object TencentDataSource {
         }
     }
 
-    private fun parseDayRows(arr: JsonArray, market: Market, decimals: Int, isStarMarket: Boolean = false): List<PricePoint> {
+    private fun parseDayRows(
+        arr: JsonArray,
+        market: Market,
+        decimals: Int,
+        isStarMarket: Boolean = false,
+        isIndex: Boolean = false,
+    ): List<PricePoint> {
         val isA = market == Market.SH || market == Market.SZ
         val map = LinkedHashMap<Int, PricePoint>()
         var prevCumShares = 0.0
@@ -282,13 +312,15 @@ object TencentDataSource {
                 isStarMarket -> 1.0
                 else -> 100.0
             }
-            val cumShares = cumVolRaw * lotFactor
+            // 指数分时的成交额/成交量是全市场汇总口径，不能反推指数均价，也不宜做手/股换算
+            val cumShares = if (isIndex) cumVolRaw else cumVolRaw * lotFactor
             val barV = (cumShares - prevCumShares).coerceAtLeast(0.0)
             prevCumShares = max(prevCumShares, cumShares)
             runV += barV
             runPV += barV * p
             val rp = p.roundTo(decimals)
             val avg = when {
+                isIndex -> if (runV > 0.0) (runPV / runV).roundTo(decimals) else rp
                 cumAmt != null && cumAmt > 0.0 && cumShares > 0.0 -> (cumAmt / cumShares).roundTo(decimals)
                 runV > 0.0 -> (runPV / runV).roundTo(decimals)
                 else -> rp
@@ -298,7 +330,13 @@ object TencentDataSource {
         return map.values.toList()
     }
 
-    suspend fun fetchIntraday(tcode: String, market: Market, decimals: Int, isStarMarket: Boolean = tcode.startsWith("sh688")): List<PricePoint>? {
+    suspend fun fetchIntraday(
+        tcode: String,
+        market: Market,
+        decimals: Int,
+        isStarMarket: Boolean = tcode.startsWith("sh688"),
+        isIndex: Boolean = false,
+    ): List<PricePoint>? {
         val base = if (market == Market.US) "usMinute/query" else "minute/query"
         val raw = fetchChartJson("/appstock/app/$base?code=$tcode") ?: return null
         return runCatching {
@@ -308,7 +346,7 @@ object TencentDataSource {
                 val n = v as? JsonObject ?: return@firstNotNullOfOrNull null
                 (n["data"] as? JsonObject)?.get("data") as? JsonArray
             } ?: return null
-            parseDayRows(arr, market, decimals, isStarMarket).takeIf { it.isNotEmpty() }
+            parseDayRows(arr, market, decimals, isStarMarket, isIndex).takeIf { it.isNotEmpty() }
         }.getOrNull()
     }
 
@@ -411,7 +449,7 @@ object TencentDataSource {
             Triple(iq.id, tc, iq.market)
         }
         for (batch in idxEntries.chunked(4)) {
-            val results = batch.map { (id, tc, mkt) -> async { Triple(id, mkt, fetchIntraday(tc, mkt, 2)) } }.awaitAll()
+            val results = batch.map { (id, tc, mkt) -> async { Triple(id, mkt, fetchIntraday(tc, mkt, 2, isIndex = true)) } }.awaitAll()
             if (!market.realConnected) return@coroutineScope
             for ((id, _, pts) in results) {
                 if (!pts.isNullOrEmpty()) {
