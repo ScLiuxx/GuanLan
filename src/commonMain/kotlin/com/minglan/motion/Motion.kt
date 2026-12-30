@@ -316,11 +316,11 @@ fun PulseClockProvider(content: @Composable () -> Unit) {
             var lastPulseNs = 0L
             while (SpringClock.activeCount > 0) {
                 withFrameNanos { now ->
-                    // 允许最大 100ms 步长：低帧率设备上动画仍按真实时间收敛，不会因步长钳制而变成慢动作
+                    // 与 Rust 引擎内部单步上限（64ms）保持一致，避免后台恢复时产生大幅跳变
                     val dtMs = if (lastFrameNs == 0L) {
                         0.0
                     } else {
-                        ((now - lastFrameNs) / 1_000_000.0).coerceIn(0.0, 100.0)
+                        ((now - lastFrameNs) / 1_000_000.0).coerceIn(0.0, 64.0)
                     }
                     lastFrameNs = now
                     NativeMotion.tick(dtMs)

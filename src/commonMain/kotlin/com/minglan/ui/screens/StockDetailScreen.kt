@@ -50,7 +50,6 @@ import com.minglan.model.Market
 import com.minglan.model.OrderSide
 import com.minglan.motion.MingLanMotion
 import com.minglan.motion.rememberRustAnimatedSpring
-import com.minglan.motion.rememberRustColor
 import com.minglan.state.AppState
 import com.minglan.theme.LocalFinanceColors
 import com.minglan.theme.changeColor
@@ -505,7 +504,7 @@ private fun WatchStarButton(
 }
 
 /**
- * 详情页主价格区独立成子组合：价格 tick 与高亮颜色弹簧只重组/重绘这一小块，
+ * 详情页主价格区独立成子组合：价格 tick 只重组这一小块，
  * 避免整个详情页（含图表、盘口、逐笔列表）随每次行情刷新一起重组。
  */
 @Composable

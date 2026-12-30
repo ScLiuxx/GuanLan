@@ -99,12 +99,12 @@ class MarketEngine {
         if (code != null) {
             val s = stocks[code] ?: return
             val last = s.daily.lastOrNull() ?: return
-            s.daily = s.daily.dropLast(1) + last.copy(
+            s.daily = replaceLastItem(s.daily, last.copy(
                 close = s.price,
-                high = max(last.high, s.price),
-                low = if (last.low > 0) min(last.low, s.price) else s.price,
+                high = max(last.high, s.high),
+                low = if (last.low > 0) min(last.low, s.low) else s.low,
                 volume = s.volume,
-            )
+            ))
         }
     }
 
@@ -597,8 +597,8 @@ class MarketEngine {
             val last = stock.daily.last()
             stock.daily = replaceLastItem(stock.daily, last.copy(
                 close = next,
-                high = max(last.high, next),
-                low = min(last.low, next),
+                high = max(last.high, stock.high),
+                low = if (last.low > 0) min(last.low, stock.low) else stock.low,
                 volume = stock.volume,
             ))
         }

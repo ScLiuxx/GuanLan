@@ -204,8 +204,8 @@ object TencentDataSource {
                     if (last.close != q.price) {
                         s.daily = replaceLastItem(s.daily, last.copy(
                             close = q.price,
-                            high = maxOf(last.high, q.price),
-                            low = if (last.low > 0) minOf(last.low, q.price) else q.price,
+                            high = maxOf(last.high, s.high),
+                            low = if (last.low > 0) minOf(last.low, s.low) else s.low,
                         ))
                     }
                 }
@@ -441,15 +441,19 @@ object TencentDataSource {
             }
             kotlinx.coroutines.delay(24)
         }
-        // 预热结果统一提交：避免每批 4 只标的更新就触发一次整屏重绘，也避免迷你走势分批闪烁
+        // 预热结果统一提交：避免每批 4 只标的更新就触发一次整屏重绘，也避免迷你走势分批闪烁。
+        // 若期间详情页已单独同步过某只标的，则保留更实时的那份，不被预热旧数据覆盖。
         if (pendingPoints.isNotEmpty() && market.realConnected) {
+            var applied = false
             for ((code, pts) in pendingPoints) {
+                if (market.realIntradayLoaded.contains(code)) continue
                 val st = market.stocks[code] ?: continue
                 st.points = pts
                 market.realIntradayLoaded.add(code)
                 if (st.isAshare) market.simMinute = pts.last().minuteIndex.coerceIn(0, 241)
+                applied = true
             }
-            market.tickCounter++
+            if (applied) market.tickCounter++
         }
     }
 }
